@@ -1,0 +1,181 @@
+"""Conservative public catalogue discovery for Shopify, WooCommerce and sitemaps.
+
+All endpoints are public, same-origin and checked against robots.txt. This module
+only discovers candidate URLs; offer verification remains in scan.product_detail.
+"""
+from __future__ import annotations
+import re
+import threading
+import xml.etree.ElementTree as ET
+from urllib.parse import urlparse, urljoin, quote
+from urllib.robotparser import RobotFileParser
+import requests
+
+UA = 'PokeSniper/0.3 (+https://github.com/PawelON/PokeSniper; public product-price monitor)'
+HEADERS = {'User-Agent': UA, 'Accept': 'application/json,application/xml,text/xml,text/html;q=0.8', 'Accept-Language': 'cs-CZ,cs;q=0.9,en;q=0.8'}
+TOKENS = re.compile(r'(pokemon|pok[eé]mon)', re.I)
+PRODUCT = re.compile(r'(elite[\s\-_]*trainer|\betb\b|booster[\s\-_]*(box|bundle|display)|premium[\s\-_]*collection|figure[\s\-_]*collection|ultra[\s\-_]*premium|\bupc\b)', re.I)
+PAGE_LIMIT = 2
+SITEMAP_LIMIT = 3
+MAX_SITEMAP_BYTES = 2_500_000
+ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
+ROBOTS_LOCK = threading.Lock()
+
+
+def same_host(a: str, b: str) -> bool:
+    h1 = (urlparse(a).hostname or '').removeprefix('www.').lower()
+    h2 = (urlparse(b).hostname or '').removeprefix('www.').lower()
+    return bool(h1 and h1 == h2)
+
+
+def detect_platform(html: str) -> str:
+    h = html[:350_000].lower()
+    if ('cdn.shopify.com' in h or 'shopify.theme' in h or 'shopify-section' in h
+            or 'shopify-digital-wallet' in h):
+        return 'shopify'
+    if 'shoptet' in h and any(x in h for x in ('cdn.myshoptet.com', 'shoptet.cz', 'shoptet.js', 'data-shoptet')):
+        return 'shoptet'
+    if ('woocommerce' in h or 'wc-blocks' in h or 'wc-ajax' in h):
+        return 'woocommerce'
+    return 'unknown'
+
+
+def robots_allowed(url: str) -> bool:
+    """Be conservative about unknown/blocked robots.txt and never bypass disallow."""
+    u = urlparse(url)
+    if u.scheme != 'https' or not u.hostname:
+        return False
+    origin = f'{u.scheme}://{u.netloc}'
+    with ROBOTS_LOCK:
+        cached = ROBOTS_CACHE.get(origin, 'uncached')
+    if cached == 'uncached':
+        parser = RobotFileParser()
+        parser.set_url(origin + '/robots.txt')
+        try:
+            r = requests.get(origin + '/robots.txt', headers=HEADERS, timeout=(3, 5), allow_redirects=True)
+            if r.status_code == 404:
+                parser.parse([])
+            elif r.status_code == 200 and len(r.content) <= 1_000_000:
+                parser.parse(r.text.splitlines())
+            else:
+                parser = None
+        except requests.RequestException:
+            parser = None
+        with ROBOTS_LOCK:
+            ROBOTS_CACHE[origin] = parser
+        cached = parser
+    return bool(cached is not None and cached.can_fetch(UA, url))
+
+
+def get_public(url: str, base: str, errors: list, metric: dict):
+    if not same_host(url, base) or not robots_allowed(url):
+        errors.append(f'{url}: jiná doména / robots.txt / nedostupná pravidla')
+        return None
+    metric['requests'] += 1
+    try:
+        r = requests.get(url, headers=HEADERS, timeout=(4, 10), allow_redirects=True)
+        if r.status_code != 200 or not same_host(r.url, base) or len(r.content) > MAX_SITEMAP_BYTES:
+            errors.append(f'{url}: HTTP {r.status_code} / přesměrování / příliš velká odpověď')
+            return None
+        if 'captcha' in r.text[:3000].lower():
+            errors.append(f'{url}: CAPTCHA')
+            return None
+        return r
+    except requests.RequestException as e:
+        errors.append(f'{url}: {type(e).__name__}')
+        return None
+
+
+def looks_like_product(text: str) -> bool:
+    s = re.sub(r'[-_/]+', ' ', text)
+    return bool(TOKENS.search(s) and PRODUCT.search(s))
+
+
+def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
+    """Return unique (url,title) public candidate links and provenance metadata."""
+    if not base.startswith('https://'):
+        return {'platform': platform, 'candidates': [], 'sources': [], 'errors': ['Nepodporované ne-HTTPS URL'], 'requests': 0}
+    origin = f'{urlparse(base).scheme}://{urlparse(base).netloc}'
+    errors: list[str] = []
+    sources: list[str] = []
+    found: dict[str, str] = {}
+    metric = {'requests': 0}
+
+    def add(link: str, title: str):
+        if len(found) >= max_candidates:
+            return
+        if link.startswith('https://') and same_host(link, origin) and looks_like_product(title + ' ' + urlparse(link).path):
+            found.setdefault(link.split('#')[0], title)
+
+    if platform == 'shopify':
+        for page in range(1, PAGE_LIMIT + 1):
+            endpoint = origin + f'/products.json?limit=250&page={page}'
+            r = get_public(endpoint, origin, errors, metric)
+            if r is None:
+                break
+            try:
+                products = r.json().get('products', [])
+                if not isinstance(products, list):
+                    raise ValueError('not products array')
+            except (ValueError, AttributeError):
+                errors.append(f'{endpoint}: neplatný produktový JSON')
+                break
+            sources.append(endpoint)
+            for p in products:
+                if isinstance(p, dict) and isinstance(p.get('handle'), str):
+                    handle = quote(p['handle'].strip('/'), safe='-')
+                    add(origin + '/products/' + handle, str(p.get('title', '')))
+            if len(products) < 250:
+                break
+
+    if platform == 'woocommerce':
+        for page in range(1, PAGE_LIMIT + 1):
+            endpoint = origin + f'/wp-json/wc/store/v1/products?per_page=60&page={page}'
+            r = get_public(endpoint, origin, errors, metric)
+            if r is None:
+                break
+            try:
+                products = r.json()
+                if not isinstance(products, list):
+                    raise ValueError('not products array')
+            except (ValueError, AttributeError):
+                errors.append(f'{endpoint}: neplatný produktový JSON')
+                break
+            sources.append(endpoint)
+            for p in products:
+                if isinstance(p, dict):
+                    link = p.get('permalink') or p.get('url')
+                    if isinstance(link, str):
+                        add(link, re.sub(r'<[^>]+>', ' ', str(p.get('name', ''))))
+            if len(products) < 60:
+                break
+
+    # Sitemaps exist on multiple platforms; even Shoptet stores without a public
+    # feed often expose search-indexable product URLs here.
+    todo = [origin + '/sitemap.xml']
+    seen_sitemaps = set()
+    while todo and len(seen_sitemaps) < SITEMAP_LIMIT and len(found) < max_candidates:
+        sitemap = todo.pop(0)
+        if sitemap in seen_sitemaps:
+            continue
+        seen_sitemaps.add(sitemap)
+        r = get_public(sitemap, origin, errors, metric)
+        if r is None:
+            continue
+        try:
+            root = ET.fromstring(r.content)
+        except ET.ParseError:
+            errors.append(f'{sitemap}: neplatné XML')
+            continue
+        sources.append(sitemap)
+        urls = [e.text.strip() for e in root.iter() if e.tag.rsplit('}', 1)[-1].lower() == 'loc' and e.text]
+        if root.tag.rsplit('}', 1)[-1].lower() == 'sitemapindex':
+            # Prefer product sitemaps before category/content indexes.
+            urls.sort(key=lambda x: ('product' not in x.lower() and 'produkt' not in x.lower(), x))
+            for link in urls[:100]:
+                if link.startswith('https://') and same_host(link, origin) and link not in seen_sitemaps:
+                    todo.append(link)
+        else:
+            for link in urls[:10000]:
+                add(link, urlparse(link).path)
+    return {'platform': platform, 'candidates': list(found.items()), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}
