@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "timestamp": "2026-12-15T22:02:01.480150+00:00",
+    "pages_loaded": 51,
+    "eligible": 2,
+    "eligible_urls": [
+      "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box2",
+      "https://www.poketom.cz/produkt/delta-reign-etb"
+    ]
+  }
+]
