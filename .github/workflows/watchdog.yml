@@ -1,0 +1,44 @@
+name: PokeSniper watchdog
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['PokeSniper scan']
+    types: [completed]
+  schedule:
+    # Independent daily check, 17:37 UTC (18:37 CET / 19:37 CEST).
+    - cron: '37 17 * * *'
+permissions:
+  actions: read
+  issues: write
+jobs:
+  check-health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const title = 'PokéSniper watchdog: automatické skenování potřebuje pozornost';
+            const result = await github.rest.actions.listWorkflowRuns({owner, repo, workflow_id:'scan.yml',per_page:12});
+            const runs = result.data.workflow_runs;
+            const latest = runs[0];
+            const age = latest ? (Date.now() - new Date(latest.created_at).getTime())/3600000 : Infinity;
+            // A manual scan may satisfy freshness, too; in-progress runs under two hours
+            // aren't mistaken for failures.
+            const ok = latest && age < 32 && (latest.conclusion === 'success' || (latest.status === 'in_progress' && age < 2));
+            const issues = await github.rest.issues.listForRepo({owner,repo,state:'open',per_page:100});
+            const existing = issues.data.find(x=>x.title===title && !x.pull_request);
+            if (!ok) {
+              const desc = latest
+                ? `Last scan: ${latest.html_url}\nStatus: ${latest.status}/${latest.conclusion || 'unknown'}\nAge: ${age.toFixed(1)} hours.`
+                : 'No scan workflow runs have been recorded.';
+              core.warning('PokeSniper scan unhealthy: ' + desc);
+              if (!existing) await github.rest.issues.create({owner,repo,title,body:`Automatické skenování je neúspěšné nebo starší než 32 hodin.\n\n${desc}\n\nZkontroluj [Actions](https://github.com/${owner}/${repo}/actions/workflows/scan.yml).`});
+            } else if (existing) {
+              await github.rest.issues.createComment({owner,repo,issue_number:existing.number,body:`Watchdog: poslední běh už je v pořádku (${latest.html_url}).`});
+              await github.rest.issues.update({owner,repo,issue_number:existing.number,state:'closed'});
+            } else {
+              core.info('PokéSniper scan healthy; last run: ' + latest.html_url);
+            }
