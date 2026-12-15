@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T22:11:34.264587+00:00",
+  "generated_at": "2026-12-15T22:15:34.339350+00:00",
   "stores": [
     {
       "id": 1,
@@ -245,8 +245,8 @@
       "id": 25,
       "store": "CDMC",
       "site": "https://www.cdmc.cz/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
+      "state": "no_products_discovered",
+      "reason": "Stránka načtena, ale žádný odpovídající odkaz/JSON-LD nebyl objeven (neznamená bez nabídky)",
       "candidates": 0,
       "products_checked": 0,
       "offers": []
@@ -255,10 +255,10 @@
       "id": 26,
       "store": "Chaotit",
       "site": "https://www.chaotit.cz/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 6,
+      "products_checked": 6,
       "offers": []
     },
     {
@@ -554,10 +554,10 @@
       "id": 51,
       "store": "Hračky Duba",
       "site": "https://www.hrackyduba.cz/kategorie/pokemon/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 7,
+      "products_checked": 7,
       "offers": []
     },
     {
@@ -730,8 +730,8 @@
           "category": "bundle",
           "price": 899.0,
           "currency": "CZK",
-          "availability": "skladem",
-          "stock_verified": true,
+          "availability": "vyprodáno",
+          "stock_verified": false,
           "english_verified": false,
           "url": "https://www.kartyakostky.eu/pokemon-tcg-30th-celebration-booster-bundle",
           "source": "JSON-LD Product/Offer",
@@ -957,10 +957,10 @@
       "id": 67,
       "store": "Konzoliště",
       "site": "https://www.konzoliste.cz/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 2,
+      "products_checked": 2,
       "offers": []
     },
     {
@@ -1086,7 +1086,7 @@
     {
       "id": 80,
       "store": "Mironet",
-      "site": "https://www.mironet.cz/altcha/verify?ctx=7e191a2f-2971-4ad5-a894-ec42c3d248ab",
+      "site": "https://www.mironet.cz/altcha/verify?ctx=d06dfcd3-1405-4a90-858c-85355be3d739",
       "state": "no_products_discovered",
       "reason": "Stránka načtena, ale žádný odpovídající odkaz/JSON-LD nebyl objeven (neznamená bez nabídky)",
       "candidates": 0,
@@ -1207,10 +1207,10 @@
       "id": 92,
       "store": "NERDI",
       "site": "https://www.nerdi.cz/karty-pokemon/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 2,
+      "products_checked": 2,
       "offers": []
     },
     {
@@ -1327,18 +1327,18 @@
       "id": 104,
       "store": "PlasticWargaming",
       "site": "https://www.plasticwargaming.com/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 6,
+      "products_checked": 6,
       "offers": []
     },
     {
       "id": 105,
       "store": "Poke Boss",
-      "site": "https://www.instagram.com/poke.boss.ms/",
-      "state": "unavailable",
-      "reason": "HTTP 429 (blokace / limit)",
+      "site": "https://www.instagram.com/accounts/login/?next=https%3A%2F%2Fwww.instagram.com%2Fpoke.boss.ms%2F&is_from_rle",
+      "state": "no_products_discovered",
+      "reason": "Stránka načtena, ale žádný odpovídající odkaz/JSON-LD nebyl objeven (neznamená bez nabídky)",
       "candidates": 0,
       "products_checked": 0,
       "offers": []
@@ -1438,7 +1438,7 @@
       "store": "Pokemon4U",
       "site": "https://www.pokemon4u.cz/",
       "state": "products_unverified",
-      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; HTTP 403 (blokace / limit)",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
       "candidates": 8,
       "products_checked": 8,
       "offers": []
@@ -1719,8 +1719,8 @@
       "id": 127,
       "store": "Pokélandia",
       "site": "https://eshop.pokelearning.com/karty-doplnky-pokemon/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
+      "state": "no_products_discovered",
+      "reason": "Stránka načtena, ale žádný odpovídající odkaz/JSON-LD nebyl objeven (neznamená bez nabídky)",
       "candidates": 0,
       "products_checked": 0,
       "offers": []
@@ -1818,10 +1818,10 @@
       "id": 132,
       "store": "Pokéshop",
       "site": "https://www.pokeshop.cz/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 8,
+      "products_checked": 8,
       "offers": []
     },
     {
@@ -1888,10 +1888,10 @@
       "id": 139,
       "store": "Ráj Pokémonů",
       "site": "https://www.rajpokemonu.cz/sealed-produkty/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 7,
+      "products_checked": 7,
       "offers": []
     },
     {
@@ -2045,10 +2045,10 @@
       "id": 153,
       "store": "Tátovy hračky",
       "site": "https://www.tatovyhracky.cz/pokemon/",
-      "state": "unavailable",
-      "reason": "HTTP 403 (blokace / limit)",
-      "candidates": 0,
-      "products_checked": 0,
+      "state": "products_unverified",
+      "reason": "Nalezené odkazy bez ověřitelné ceny/JSON-LD; bez ověřitelného strukturovaného produktu / ceny",
+      "candidates": 3,
+      "products_checked": 3,
       "offers": []
     },
     {
@@ -2459,8 +2459,8 @@
       "category": "bundle",
       "price": 899.0,
       "currency": "CZK",
-      "availability": "skladem",
-      "stock_verified": true,
+      "availability": "vyprodáno",
+      "stock_verified": false,
       "english_verified": false,
       "url": "https://www.kartyakostky.eu/pokemon-tcg-30th-celebration-booster-bundle",
       "source": "JSON-LD Product/Offer",
@@ -2951,16 +2951,16 @@
     }
   ],
   "counts": {
-    "pages_loaded": 40,
+    "pages_loaded": 51,
     "fully_audited": 0,
     "verified_offers": 10,
     "eligible": 2,
     "unverified_stores": 162,
     "missing_url": 111,
     "states": {
-      "no_products_discovered": 17,
-      "unavailable": 21,
-      "products_unverified": 13,
+      "no_products_discovered": 20,
+      "unavailable": 10,
+      "products_unverified": 21,
       "missing_url": 111,
       "partial_products": 10
     }
