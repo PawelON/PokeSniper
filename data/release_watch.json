@@ -1,1 +1,102 @@
-{"initialized":false,"entries":[]}
+{
+  "initialized": true,
+  "updated_at": "2026-12-15T23:06:25.351947+00:00",
+  "entries": [
+    {
+      "title": "Learn How to Retool Iron Thorns ex with Mega Evolution—Delta Reign Pokémon TCG expert Natalie Millar breaks down how you can lock out Abilities with Iron Thorns ex and Legendary Pyroduct.",
+      "url": "https://www.pokemon.com/us/features/pokemon-tcg-building-and-playing-iron-thorns-ex-with-mega-evolution-delta-reign",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Get Ready for Mega Malamar’s Battle Marathon in Pokémon TCG Live",
+      "url": "https://www.pokemon.com/us/news/earn-rewards-during-mega-malamars-battle-marathon-in-pokemon-tcg-live",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Pokémon TCG Product Showcase: December 2026",
+      "url": "https://www.pokemon.com/us/news/check-out-every-pokemon-tcg-product-release-for-december-2026",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Mega Lucario Z Makes Its Pokémon TCG Debut Mega Evolution—Flowing Fists features powerful Pokémon and ardent artwork.",
+      "url": "https://www.pokemon.com/us/news/the-pokemon-tcg-mega-evolution-flowing-fists-expansion-arrives-february-6-2027",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Collect Pokémon TCG: Mega Evolution—Delta Reign with Printable Binder Inserts Keep track of the cards you need from the expansion and form a special page!",
+      "url": "https://www.pokemon.com/us/features/collect-pokemon-tcg-mega-evolution-delta-reign-with-printable-binder-inserts",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Pokémon TCG Product Gallery",
+      "url": "https://www.pokemon.com/us/pokemon-tcg/product-gallery",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Browse the Cards of Mega Evolution—Delta Reign ! The card database has been updated with the latest Pokémon TCG expansion!",
+      "url": "https://www.pokemon.com/us/pokemon-tcg/pokemon-cards",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Pokémon Pokopia Expansion Pass—Part 2: Dazzling Decorations Now Available",
+      "url": "https://www.pokemon.com/us/news/pokemon-pokopia-expansion-pass-part-2-dazzling-decorations-now-available",
+      "source": "Pokémon News (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "“Pokemon: Wild Card” TCG Movie to Release in Summer 2027, New Trailer Released!",
+      "url": "https://www.pokebeach.com/2026/12/pokemon-wild-card-tcg-movie-to-release-in-summer-2027-new-trailer-released",
+      "source": "PokéBeach (komunita)",
+      "reliability": "community",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "Pokemon Center TCG Merchandise Revealed for December!",
+      "url": "https://www.pokebeach.com/2026/12/pokemon-center-tcg-merchandise-revealed-for-december",
+      "source": "PokéBeach (komunita)",
+      "reliability": "community",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    },
+    {
+      "title": "How to Improve at the Pokémon TCG",
+      "url": "https://www.pokebeach.com/2026/11/how-to-improve-at-the-pokemon-tcg",
+      "source": "PokéBeach (komunita)",
+      "reliability": "community",
+      "first_seen": "2026-12-15T23:06:25.351947+00:00"
+    }
+  ],
+  "sources": [
+    {
+      "source": "Pokémon TCG (oficiální)",
+      "status": "ok",
+      "articles": 10
+    },
+    {
+      "source": "Pokémon News (oficiální)",
+      "status": "ok",
+      "articles": 1
+    },
+    {
+      "source": "PokéBeach (komunita)",
+      "status": "ok",
+      "articles": 3
+    }
+  ],
+  "errors": [],
+  "baseline_created": true
+}
