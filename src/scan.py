@@ -214,7 +214,23 @@ const counts=r.counts||{};let stat=[['Obchodů v databázi',shops.length],['Nač
 let deals=offers.filter(o=>o.eligible).sort((a,b)=>a.price-b.price);el('deals').innerHTML=deals.length?deals.map(o=>`<tr><td><a href="${safe(o.url)}" rel="noopener noreferrer" target="_blank">${safe(o.title)}</a><br><small>${safe(o.category)}</small></td><td>${safe(o.store)}</td><td><b>${safe(o.price)} Kč</b></td><td>${o.per_pack?safe(o.per_pack)+' Kč':'—'}</td><td class="yes">${safe(o.availability)}</td></tr>`).join(''):'<tr><td colspan="5" class="muted">Zatím žádné plně ověřené nabídky. To neznamená, že obchody žádné nemají.</td></tr>';
 function audit(){let q=el('filter').value.toLocaleLowerCase('cs');el('audit').innerHTML=shops.filter(s=>JSON.stringify(s).toLocaleLowerCase('cs').includes(q)).map(s=>`<tr><td>${safe(s.id)}</td><td>${s.site?`<a href="${safe(s.site)}" target="_blank" rel="noopener noreferrer">${safe(s.store)}</a>`:safe(s.store)}</td><td class="${s.state==='partial_products'?'yes':s.state==='missing_url'?'no':'warning'}">${safe(s.state)}</td><td>${safe(s.products_checked)}</td><td><small>${safe(s.reason)}</small></td></tr>`).join('')}el('filter').addEventListener('input',audit);audit();
 </script></body></html>'''
- return template.replace('__DATA__',payload)
+ # Tlačítka se vloží do HTML při každém generování dashboardu.
+ controls = '''
+ <div style="display:flex;gap:10px;flex-wrap:wrap;margin:15px 0">
+   <a href="https://github.com/PawelON/PokeSniper/actions/workflows/scan.yml"
+      target="_blank" rel="noopener noreferrer"
+      style="background:#2563eb;color:white;padding:12px 18px;border-radius:12px;text-decoration:none;font-weight:bold">
+      ⚡ Aktualizovat ceny
+   </a>
+   <button onclick="window.location.reload()"
+           style="background:#1b324d;color:white;padding:12px 18px;border-radius:12px">
+      🔄 Obnovit dashboard
+   </button>
+ </div>
+ '''
+
+ template = template.replace('</header>', controls + '</header>', 1)
+ return template.replace('__DATA__', payload)
 
 
 def notify_discord(new_items,report):
