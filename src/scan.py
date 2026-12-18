@@ -142,8 +142,11 @@ def product_detail(url, shop_name, expected_name=None):
   explicit_en=bool(re.search(r'\b(english|anglick[aáéýí]*|\bEN\b|en verze)\b',name+' '+desc,re.I))
   foreign=not looks_english(name,desc)
   threshold=LIMITS[typ]
-  eligible=bool(ok is True and p and p<=threshold and not foreign and explicit_en)
-  return {'store':shop_name,'title':name,'category':typ,'price':p,'currency':'CZK','availability':availability,'stock_verified':ok is True,'english_verified':explicit_en and not foreign,'url':link,'source':'JSON-LD Product/Offer','threshold':threshold,'eligible':eligible,'packs':PACKS.get(typ),'per_pack':round(p/PACKS[typ],2) if p and typ in PACKS else None},None
+  price_qualified=bool(ok is True and p and p<=threshold and not foreign and explicit_en)
+  # Premium collections need valuation of guaranteed packs/promos before calling them deals.
+  eligible=bool(price_qualified and typ!='premium')
+  value_review_needed=bool(price_qualified and typ=='premium')
+  return {'store':shop_name,'title':name,'category':typ,'price':p,'currency':'CZK','availability':availability,'stock_verified':ok is True,'english_verified':explicit_en and not foreign,'url':link,'source':'JSON-LD Product/Offer','threshold':threshold,'eligible':eligible,'value_review_needed':value_review_needed,'packs':PACKS.get(typ),'per_pack':round(p/PACKS[typ],2) if p and typ in PACKS else None},None
  # Secondary strictly-confirmed path: OpenGraph product metadata (common on Shopify/WooCommerce).
  # Do not infer price/stock from arbitrary page text, which regularly yields false deals.
  def meta_value(*keys):
@@ -161,7 +164,7 @@ def product_detail(url, shop_name, expected_name=None):
   status='vyprodáno' if any(t in og_avail for t in ('outofstock','out_of_stock','unavailable','soldout','sold_out')) else ('předprodej' if 'preorder' in og_avail else ('skladem' if any(t in og_avail for t in ('instock','in_stock','available')) else 'nepotvrzená dostupnost'))
   stock_ok=status in ('skladem','předprodej')
   english=bool(re.search(r'\b(english|anglick[aáéýí]*|EN|en verze)\b',og_title+' '+desc,re.I)) and looks_english(og_title,desc)
-  return {'store':shop_name,'title':og_title,'category':typ,'price':og_price,'currency':'CZK','availability':status,'stock_verified':stock_ok,'english_verified':english,'url':resp.url,'source':'OpenGraph product/price/availability','threshold':LIMITS[typ],'eligible':bool(stock_ok and english and og_price<=LIMITS[typ]),'packs':PACKS.get(typ),'per_pack':round(og_price/PACKS[typ],2) if typ in PACKS else None},None
+  return {'store':shop_name,'title':og_title,'category':typ,'price':og_price,'currency':'CZK','availability':status,'stock_verified':stock_ok,'english_verified':english,'url':resp.url,'source':'OpenGraph product/price/availability','threshold':LIMITS[typ],'eligible':bool(stock_ok and english and og_price<=LIMITS[typ] and typ!='premium'),'value_review_needed':bool(stock_ok and english and og_price<=LIMITS[typ] and typ=='premium'),'packs':PACKS.get(typ),'per_pack':round(og_price/PACKS[typ],2) if typ in PACKS else None},None
  return None,'bez ověřitelného strukturovaného produktu / ceny'
 
 
@@ -226,15 +229,43 @@ def load_entrypoints():
   return {int(r['id']):r['category_url'].strip() for r in csv.DictReader(f) if r['category_url'].strip()}
 
 
+def prioritize_candidates(found, max_products):
+ """Spread limited detail checks across product types instead of first 8 sitemap links.
+
+ Candidate discovery is a partial index; never count a candidate as a verified offer.
+ Stable order within each type keeps repeated scans reproducible.
+ """
+ order=('etb','bundle','booster_box','pc_etb','premium','other')
+ groups={key:[] for key in order}
+ for link,label in found:
+  # Slugs often carry the product type even when the sitemap has no title.
+  name=clean_text(label+' '+urlparse(link).path.replace('-',' ').replace('_',' ').replace('/',' ')).lower()
+  if 'pokemon center' in name and ('etb' in name or 'elite trainer' in name):kind='pc_etb'
+  elif re.search(r'elite\s+trainer|\betb\b',name):kind='etb'
+  elif re.search(r'booster\s+bundle',name):kind='bundle'
+  elif re.search(r'booster\s+(box|display)',name):kind='booster_box'
+  elif re.search(r'premium\s+collection|figure\s+collection|ultra\s+premium|\bupc\b',name):kind='premium'
+  else:kind='other'
+  groups[kind].append((link,label))
+ result=[]
+ while len(result)<max_products and any(groups.values()):
+  for kind in order:
+   if groups[kind] and len(result)<max_products:
+    result.append(groups[kind].pop(0))
+ return result
+
+
 def scan_store(shop,max_products):
+ started=time.monotonic()
  shop=dict(shop)
  name=shop['name'];url=shop['url'].strip() or KNOWN_URLS.get(name,'')
- result={'id':int(shop['id']),'store':name,'site':url,'state':'not_checked','reason':'','candidates':0,'products_checked':0,'offers':[], 'pages_checked':0,'category_pages_checked':0,'checked_urls':[], 'platform':'unknown', 'catalog_endpoints':[], 'feed_candidates':0, 'discovery_requests':0, 'discovery_errors':[]}
+ result={'id':int(shop['id']),'store':name,'site':url,'state':'not_checked','reason':'','candidates':0,'products_checked':0,'offers':[], 'pages_checked':0,'category_pages_checked':0,'checked_urls':[], 'platform':'unknown', 'catalog_endpoints':[], 'feed_candidates':0, 'discovery_requests':0, 'discovery_errors':[], 'elapsed_seconds':0.0, 'candidates_skipped':0}
  if not url:
   result.update(state='missing_url',reason='V databázi není doložená URL prodejce; chybí a nelze ji bezpečně odhadovat')
+  result['elapsed_seconds']=round(time.monotonic()-started,2)
   return result
  if not url.startswith(('http://','https://')):
-  result.update(state='invalid_url',reason='Neplatná URL');return result
+  result.update(state='invalid_url',reason='Neplatná URL');result['elapsed_seconds']=round(time.monotonic()-started,2);return result
  # If a category entrypoint is supplied, prefer it; fall back to store URL.
  entry=ENTRYPOINTS.get(int(shop['id']))
  seeds=[entry,url] if entry and entry!=url else [url]
@@ -280,7 +311,8 @@ def scan_store(shop,max_products):
     found_set.add(link);preferred.append((link,title))
   found=preferred+found
  result['candidates']=len(found)
- for target,label in found[:max_products]:
+ result['candidates_skipped']=max(0,len(found)-max_products)
+ for target,label in prioritize_candidates(found,max_products):
   p,err=product_detail(target,name,label)
   result['products_checked']+=1
   if p:result['offers'].append(p)
@@ -293,6 +325,7 @@ def scan_store(shop,max_products):
   result.update(state='products_unverified',reason=f'{result["pages_checked"]} stránek, {len(found)} kandidátů, bez ověřitelných nabídek; '+(errors[0] if errors else ''))
  else:
   result.update(state='no_products_discovered',reason=f'{result["pages_checked"]} stránek načteno, bez odpovídajících produktů (neznamená bez nabídky)')
+ result['elapsed_seconds']=round(time.monotonic()-started,2)
  return result
 
 
@@ -305,10 +338,10 @@ def dashboard(report,history):
  payload=json.dumps({'report':report,'history':history},ensure_ascii=False).replace('<','\\u003c')
  template='''<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PokéSniper • TCG deal radar</title><style>
 :root{color-scheme:dark;font-family:Inter,system-ui,Arial,sans-serif;background:#080e1a;color:#ecf3ff}*{box-sizing:border-box}body{max-width:1180px;margin:0 auto;padding:36px 22px}header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:25px}h1{font-size:clamp(2rem,4vw,3rem);margin:0}h1 span{color:#fbcc59}.muted{color:#a7b3c9}a{color:#80c8ff}.chip{padding:7px 12px;border:1px solid #33425d;border-radius:20px;font-size:13px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:13px}.stat,.panel{background:#121c2c;border:1px solid #2b3b56;border-radius:18px;padding:20px}.number{font-size:32px;font-weight:800;margin:8px 0}.panel{margin-top:22px}h2{font-size:20px;margin-top:0}table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:#a7b3c9}th,td{padding:12px 8px;border-bottom:1px solid #283951;vertical-align:top}tr:last-child td{border:0}.scroll{overflow-x:auto}.filter{width:100%;padding:12px 15px;border-radius:12px;background:#0c1625;color:white;border:1px solid #36465c}small{color:#a7b3c9}.yes{color:#86e2ae}.no{color:#ffb7a5}.warning{color:#ffce66}.footer{margin-top:26px;font-size:13px;color:#a7b3c9}a:hover{text-decoration:none}button{background:#1b324d;color:white;border:1px solid #365173;border-radius:10px;padding:9px 14px;cursor:pointer}
-</style></head><body><header><div><h1>🎯 Poké<span>Sniper</span></h1><p class="muted">Pokémon TCG • veřejné nabídky • evidence skutečně prověřených obchodů</p></div><div class="chip" id="stamp">Čeká na první sken</div></header><section class="stats" id="stats"></section><section class="panel"><h2>🔥 Ověřené nabídky pod limitem</h2><p class="muted">Pouze zboží s potvrzenou cenou CZK, dostupností a anglickým jazykem. Nález není automatické doporučení k investici.</p><div class="scroll"><table><thead><tr><th>Produkt</th><th>Obchod</th><th>Cena</th><th>Kus / booster</th><th>Stav</th></tr></thead><tbody id="deals"></tbody></table></div></section><section class="panel"><h2>🩺 Stav automatizace</h2><p id="health-line" class="muted">Kontrola stáří reportu…</p><p id="workflow-health" class="muted">Zjišťuji poslední GitHub Actions běh…</p></section><section class="panel"><h2>📰 Novinky a možné nadcházející sety</h2><p class="muted">Oficiální zprávy a komunitní informace jsou oddělené. Nový článek neznamená potvrzenou edici ani dostupný předprodej.</p><div id="newswatch" class="muted">Zatím bez záznamů.</div></section><section class="panel"><h2>🧾 Audit všech obchodů</h2><input class="filter" id="filter" placeholder="Filtrovat obchod, stav nebo důvod…"><p class="muted">Načtená stránka není totéž jako kompletní prověření katalogu. Nevynucujeme falešné 100% pokrytí.</p><div class="scroll"><table><thead><tr><th>ID</th><th>Obchod</th><th>Stav</th><th>Produkty</th><th>Vysvětlení</th></tr></thead><tbody id="audit"></tbody></table></div></section><div class="footer">Zdroj: <a href="https://github.com/PawelON/PokeSniper">GitHub</a> • bez cookies a analytiky • údaje mohou zastarat.</div><script>
+</style></head><body><header><div><h1>🎯 Poké<span>Sniper</span></h1><p class="muted">Pokémon TCG • veřejné nabídky • evidence skutečně prověřených obchodů</p></div><div class="chip" id="stamp">Čeká na první sken</div></header><section class="stats" id="stats"></section><section class="panel"><h2>🔥 Ověřené nabídky pod limitem</h2><p class="muted">Pouze zboží s potvrzenou cenou CZK, dostupností a anglickým jazykem. Nález není automatické doporučení k investici.</p><div class="scroll"><table><thead><tr><th>Produkt</th><th>Obchod</th><th>Cena</th><th>Kus / booster</th><th>Stav</th></tr></thead><tbody id="deals"></tbody></table></div></section><section class="panel"><h2>🔍 Prémiové kolekce k ocenění</h2><p class="muted">Cena je pod sledovaným limitem, ale zatím NEMÁME ověřenou hodnotu garantovaných boosterů a promo karet. Nejde o potvrzené výhodné nabídky.</p><div class="scroll"><table><thead><tr><th>Produkt</th><th>Obchod</th><th>Cena</th><th>Stav</th></tr></thead><tbody id="premium"></tbody></table></div></section><section class="panel"><h2>⏱️ Výkon skeneru</h2><p id="perf-line" class="muted">Načítání metrik…</p><p class="muted">Nejpomalejší obchody z posledního skenu (včetně požadavků na jejich katalogy):</p><div class="scroll"><table><thead><tr><th>Obchod</th><th>Čas</th></tr></thead><tbody id="slow"></tbody></table></div></section><section class="panel"><h2>🩺 Stav automatizace</h2><p id="health-line" class="muted">Kontrola stáří reportu…</p><p id="workflow-health" class="muted">Zjišťuji poslední GitHub Actions běh…</p></section><section class="panel"><h2>📰 Novinky a možné nadcházející sety</h2><p class="muted">Oficiální zprávy a komunitní informace jsou oddělené. Nový článek neznamená potvrzenou edici ani dostupný předprodej.</p><div id="newswatch" class="muted">Zatím bez záznamů.</div></section><section class="panel"><h2>🧾 Audit všech obchodů</h2><input class="filter" id="filter" placeholder="Filtrovat obchod, stav nebo důvod…"><p class="muted">Načtená stránka není totéž jako kompletní prověření katalogu. Nevynucujeme falešné 100% pokrytí.</p><div class="scroll"><table><thead><tr><th>ID</th><th>Obchod</th><th>Stav</th><th>Produkty</th><th>Vysvětlení</th></tr></thead><tbody id="audit"></tbody></table></div></section><div class="footer">Zdroj: <a href="https://github.com/PawelON/PokeSniper">GitHub</a> • bez cookies a analytiky • údaje mohou zastarat.</div><script>
 const DATA=__DATA__;const r=DATA.report||{};let shops=r.stores||[], offers=r.offers||[];const el=(s)=>document.getElementById(s);const safe=(s)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 el('stamp').textContent=r.generated_at ? 'Poslední sken: '+new Date(r.generated_at).toLocaleString('cs-CZ',{timeZone:'Europe/Prague'}) : 'Čeká na první sken';
-const counts=r.counts||{};let stat=[['Obchodů v databázi',shops.length],['Obchody s načtenou stránkou',counts.pages_loaded||0],['Načtené stránky celkem',counts.pages_total||0],['Katalogové podstránky',counts.category_pages||0],['Kompletně prověřené katalogy',counts.fully_audited||0],['Potvrzené produkty',counts.verified_offers||0],['Nabídky pod limitem',counts.eligible||0],['Nezískaná / neověřená data',counts.unverified_stores||0]];el('stats').innerHTML=stat.map(([n,v])=>`<div class="stat"><div class="muted">${safe(n)}</div><div class="number">${safe(v)}</div></div>`).join('');
+const counts=r.counts||{};let stat=[['Obchodů v databázi',shops.length],['Obchody s načtenou stránkou',counts.pages_loaded||0],['Načtené stránky celkem',counts.pages_total||0],['Katalogové podstránky',counts.category_pages||0],['Kompletně prověřené katalogy',counts.fully_audited||0],['Detailně kontrolované produkty',counts.detail_checks||0],['Potvrzené produkty',counts.verified_offers||0],['Nabídky pod limitem',counts.eligible||0],['Prémiovky k ocenění',counts.premium_to_review||0],['Obchody bez získaných produktů',counts.unverified_stores||0]];el('stats').innerHTML=stat.map(([n,v])=>`<div class="stat"><div class="muted">${safe(n)}</div><div class="number">${safe(v)}</div></div>`).join('');
 let deals=offers.filter(o=>o.eligible).sort((a,b)=>a.price-b.price);el('deals').innerHTML=deals.length?deals.map(o=>`<tr><td><a href="${safe(o.url)}" rel="noopener noreferrer" target="_blank">${safe(o.title)}</a><br><small>${safe(o.category)}</small></td><td>${safe(o.store)}</td><td><b>${safe(o.price)} Kč</b></td><td>${o.per_pack?safe(o.per_pack)+' Kč':'—'}</td><td class="yes">${safe(o.availability)}</td></tr>`).join(''):'<tr><td colspan="5" class="muted">Zatím žádné plně ověřené nabídky. To neznamená, že obchody žádné nemají.</td></tr>';
 // Local freshness indicator also detects a missed scheduled run without private tokens.
 (function(){
@@ -328,6 +361,10 @@ let deals=offers.filter(o=>o.eligible).sort((a,b)=>a.price-b.price);el('deals').
   (x.reliability==='official'?'oficiální zdroj':'komunitní signál')+')</small></div>').join('') ||
   'Zatím žádné články; seznam se naplní po prvním úspěšném běhu sledování novinek.';
 })();
+let review=offers.filter(o=>o.value_review_needed).sort((a,b)=>a.price-b.price);
+el('premium').innerHTML=review.length?review.map(o=>`<tr><td><a href="${safe(o.url)}" rel="noopener noreferrer" target="_blank">${safe(o.title)}</a></td><td>${safe(o.store)}</td><td>${safe(o.price)} Kč</td><td class="warning">${safe(o.availability)} • nutné ocenění obsahu</td></tr>`).join(''):'<tr><td colspan="4" class="muted">Zatím žádné kolekce k ocenění.</td></tr>';
+el('perf-line').textContent='Čas samotného skenování: '+(counts.scan_duration_seconds??'—')+' s • detailně prověřeno '+(counts.detail_checks??'—')+' produktových stránek • '+(counts.candidates_skipped??'—')+' kandidátů mimo limit výběru.';
+el('slow').innerHTML=(counts.slow_stores||[]).map(o=>`<tr><td>${safe(o.store)}</td><td>${safe(o.seconds)} s</td></tr>`).join('')||'<tr><td colspan="2" class="muted">Metriky zatím nejsou dostupné.</td></tr>';
 function audit(){let q=el('filter').value.toLocaleLowerCase('cs');el('audit').innerHTML=shops.filter(s=>JSON.stringify(s).toLocaleLowerCase('cs').includes(q)).map(s=>`<tr><td>${safe(s.id)}</td><td>${s.site?`<a href="${safe(s.site)}" target="_blank" rel="noopener noreferrer">${safe(s.store)}</a>`:safe(s.store)}</td><td class="${s.state==='partial_products'?'yes':s.state==='missing_url'?'no':'warning'}">${safe(s.state)}</td><td>${safe(s.products_checked)}</td><td><small>${safe(s.reason)}</small></td></tr>`).join('')}el('filter').addEventListener('input',audit);audit();
 </script></body></html>'''
  controls = '''<div style="display:flex;gap:10px;flex-wrap:wrap;margin:15px 0">
@@ -349,6 +386,7 @@ def notify_discord(new_items,report):
 
 
 def main():
+ scan_started=time.monotonic()
  ap=argparse.ArgumentParser();ap.add_argument('--max-workers',type=int,default=5);ap.add_argument('--max-products',type=int,default=8);ap.add_argument('--limit-stores',type=int,default=0);ap.add_argument('--dry-run',action='store_true');args=ap.parse_args()
  with (ROOT/'data/stores.csv').open(encoding='utf-8',newline='') as f:stores=list(csv.DictReader(f))
  if len(stores)!=172 or [int(s['id']) for s in stores]!=list(range(1,173)):raise RuntimeError('Neúplný checklist 1–172')
@@ -362,8 +400,15 @@ def main():
     s=futures[future];r={'id':int(s['id']),'store':s['name'],'site':s['url'],'state':'error','reason':type(e).__name__,'candidates':0,'products_checked':0,'offers':[]}
    out.append(r);print(f"[{r['id']:>3}] {r['store']}: {r['state']} ({r['products_checked']} items)",flush=True)
  out.sort(key=lambda s:s['id'])
+ scan_duration=round(time.monotonic()-scan_started,1)
  offers=[x for s in out for x in s['offers']]
- counts={'pages_loaded':sum(s['state'] in ('no_products_discovered','partial_products','products_unverified') for s in out),'fully_audited':0,'verified_offers':sum(bool(o['stock_verified'] and o['english_verified'] and o['price']) for o in offers),'eligible':sum(bool(o['eligible']) for o in offers),'unverified_stores':sum(s['state'] not in ('partial_products',) for s in out),'missing_url':sum(s['state']=='missing_url' for s in out),'states':dict(Counter(s['state'] for s in out)), 'category_pages':sum(s.get('category_pages_checked',0) for s in out),'pages_total':sum(s.get('pages_checked',0) for s in out), 'feed_candidates':sum(s.get('feed_candidates',0) for s in out), 'discovery_requests':sum(s.get('discovery_requests',0) for s in out), 'platforms':dict(Counter(s.get('platform','unknown') for s in out))}
+ counts={'pages_loaded':sum(s['state'] in ('no_products_discovered','partial_products','products_unverified') for s in out),'fully_audited':0,'verified_offers':sum(bool(o['stock_verified'] and o['english_verified'] and o['price']) for o in offers),'eligible':sum(bool(o['eligible']) for o in offers),'unverified_stores':sum(s['state'] not in ('partial_products',) for s in out),'missing_url':sum(s['state']=='missing_url' for s in out),'states':dict(Counter(s['state'] for s in out)), 'category_pages':sum(s.get('category_pages_checked',0) for s in out),'pages_total':sum(s.get('pages_checked',0) for s in out), 'feed_candidates':sum(s.get('feed_candidates',0) for s in out), 'discovery_requests':sum(s.get('discovery_requests',0) for s in out), 'platforms':dict(Counter(s.get('platform','unknown') for s in out)),
+         'scan_duration_seconds':scan_duration,
+         'detail_checks':sum(s.get('products_checked',0) for s in out),
+         'stores_with_candidates':sum(s.get('candidates',0)>0 for s in out),
+         'candidates_skipped':sum(s.get('candidates_skipped',0) for s in out),
+         'premium_to_review':sum(bool(o.get('value_review_needed')) for o in offers),
+         'slow_stores':[{'id':s['id'],'store':s['store'],'seconds':s.get('elapsed_seconds',0)} for s in sorted(out,key=lambda r:r.get('elapsed_seconds',0),reverse=True)[:8] if s.get('elapsed_seconds',0)>0]}
  report={'generated_at':dt.datetime.now(dt.timezone.utc).isoformat(),'stores':out,'offers':offers,'counts':counts,'sample_only':bool(args.limit_stores),'methodology':'Best-effort: veřejný Shopify katalog, WooCommerce Store API, sitemap a kategoriové stránky; omezený počet produktových detailů. Objevená URL není dostupná nabídka. 0 plně auditovaných katalogů.'}
  data_dir=ROOT/'data';docs=ROOT/'docs';docs.mkdir(exist_ok=True)
  history_path=data_dir/'history.json'
