@@ -52,5 +52,15 @@
     "eligible_urls": [
       "https://www.pokekoutek.cz/pokemon-tcg-delta-reign-etb"
     ]
+  },
+  {
+    "timestamp": "2026-12-18T14:06:54.541856+00:00",
+    "pages_loaded": 154,
+    "eligible": 3,
+    "eligible_urls": [
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box2",
+      "https://www.realmerch.store/pokemon-tcg--me06---delta-reign---elite-trainer-box/"
+    ]
   }
 ]
