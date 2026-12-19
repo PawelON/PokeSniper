@@ -5,6 +5,9 @@ only discovers candidate URLs; offer verification remains in scan.product_detail
 """
 from __future__ import annotations
 import re
+import gzip
+import io
+import zlib
 import threading
 import xml.etree.ElementTree as ET
 from urllib.parse import urlparse, urljoin, quote
@@ -17,7 +20,7 @@ TOKENS = re.compile(r'(pokemon|pok[eé]mon)', re.I)
 PRODUCT = re.compile(r'(elite[\s\-_]*trainer|\betb\b|booster[\s\-_]*(box|bundle|display)|premium[\s\-_]*collection|figure[\s\-_]*collection|ultra[\s\-_]*premium|\bupc\b)', re.I)
 PAGE_LIMIT = 20
 SITEMAP_LIMIT = 20
-MAX_SITEMAP_BYTES = 2_500_000
+MAX_SITEMAP_BYTES = 12_000_000  # bounded XML, including decompressed .gz files
 ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
 ROBOTS_LOCK = threading.Lock()
 
@@ -76,10 +79,14 @@ def get_public(url: str, base: str, errors: list, metric: dict):
         r = requests.get(url, headers=HEADERS, timeout=(4, 10), allow_redirects=True)
         if r.status_code in (403,429):metric['blocked']=True
         if r.status_code==429:metric['rate_limited']=True
-        if r.status_code != 200 or not same_host(r.url, base) or len(r.content) > MAX_SITEMAP_BYTES:
-            errors.append(f'{url}: HTTP {r.status_code} / přesměrování / příliš velká odpověď')
+        if r.status_code != 200 or not same_host(r.url, base):
+            errors.append(f'{url}: HTTP {r.status_code} / přesměrování')
             return None
-        if 'captcha' in r.text[:3000].lower():
+        if len(r.content) > MAX_SITEMAP_BYTES:
+            metric['oversized'] = True
+            errors.append(f'{url}: příliš velká odpověď')
+            return None
+        if b'captcha' in r.content[:3000].lower() and not r.content.lstrip().startswith((b'<?xml', b'<urlset', b'<sitemapindex', b'{', b'[')):
             metric['blocked']=True
             metric['challenge']=True
             errors.append(f'{url}: CAPTCHA')
@@ -88,6 +95,20 @@ def get_public(url: str, base: str, errors: list, metric: dict):
     except requests.RequestException as e:
         errors.append(f'{url}: {type(e).__name__}')
         return None
+
+
+def sitemap_xml(data):
+    """Decode actual gzip files, but tolerate transparently decompressed HTTP responses.
+    Limit both compressed and expanded bytes to protect concurrent scan workers.
+    """
+    if len(data) > MAX_SITEMAP_BYTES:
+        raise ValueError('sitemap size limit')
+    if data.startswith(b'\x1f\x8b'):
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
+            data = gz.read(MAX_SITEMAP_BYTES + 1)
+    if len(data) > MAX_SITEMAP_BYTES:
+        raise ValueError('sitemap size limit')
+    return ET.fromstring(data)
 
 
 def looks_like_product(text: str) -> bool:
@@ -162,6 +183,12 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
     # Sitemaps exist on multiple platforms; even Shoptet stores without a public
     # feed often expose search-indexable product URLs here.
     todo = [origin + '/sitemap.xml']
+    # robots.txt is already fetched for public-source access. Respect its declared
+    # sitemap locations, which may be different from the conventional URL.
+    with ROBOTS_LOCK:
+        parser = ROBOTS_CACHE.get(origin)
+    if parser:
+        todo = list(dict.fromkeys([u for u in parser.site_maps() or [] if u.startswith('https://') and same_host(u, origin)] + todo))
     seen_sitemaps = set()
     while todo and len(seen_sitemaps) < SITEMAP_LIMIT and (not max_candidates or len(found) < max_candidates) and not metric.get('blocked'):
         sitemap = todo.pop(0)
@@ -169,15 +196,26 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
             continue
         seen_sitemaps.add(sitemap)
         r = get_public(sitemap, origin, errors, metric)
+        # The first fetch may have initialized the robots cache.
+        if len(seen_sitemaps) == 1 and not metric.get('blocked'):
+            with ROBOTS_LOCK:
+                parser = ROBOTS_CACHE.get(origin)
+            if parser:
+                todo = list(dict.fromkeys([u for u in parser.site_maps() or [] if u.startswith('https://') and same_host(u, origin) and u not in seen_sitemaps] + todo))
         if r is None:
             continue
         try:
-            root = ET.fromstring(r.content)
-        except ET.ParseError:
-            errors.append(f'{sitemap}: neplatné XML')
+            root = sitemap_xml(r.content)
+        except ValueError:
+            metric['oversized'] = True
+            errors.append(f'{sitemap}: příliš velký rozbalený sitemap')
+            continue
+        except (ET.ParseError, OSError, EOFError, zlib.error):
+            errors.append(f'{sitemap}: neplatné XML/gzip')
             continue
         sources.append(sitemap)
-        urls = [e.text.strip() for e in root.iter() if e.tag.rsplit('}', 1)[-1].lower() == 'loc' and e.text]
+        # Only direct sitemap/url entries, not image/news extension <loc> tags.
+        urls = [e.text.strip() for entry in root for e in entry if e.tag.rsplit('}', 1)[-1].lower() == 'loc' and e.text]
         if root.tag.rsplit('}', 1)[-1].lower() == 'sitemapindex':
             # Prefer product sitemaps before category/content indexes.
             urls.sort(key=lambda x: ('product' not in x.lower() and 'produkt' not in x.lower(), x))
@@ -188,4 +226,5 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
             for link in urls:
                 add(link, urlparse(link).path)
     if todo and len(seen_sitemaps)>=SITEMAP_LIMIT:limits.append('sitemap')
+    if metric.get('oversized'):limits.append('velikost feedu')
     return {'limits':limits,'blocked':metric.get('blocked',False),'rate_limited':metric.get('rate_limited',False),'challenge':metric.get('challenge',False),'platform': platform, 'candidates': list(found.items()), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}

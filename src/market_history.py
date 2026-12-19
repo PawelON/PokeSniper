@@ -6,32 +6,73 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 CNB_URL = 'https://www.cnb.cz/en/financial-markets/foreign-exchange-market/central-bank-exchange-rate-fixing/central-bank-exchange-rate-fixing/daily.txt'
+ECB_URL = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'
+MAX_RATE_AGE_DAYS = 7
+
+
+def validated_rate(rate, date, today, source):
+    date = dt.date.fromisoformat(str(date))
+    rate = float(rate)
+    if not 0 <= (today - date).days <= MAX_RATE_AGE_DAYS:
+        raise ValueError('stale or future exchange rate')
+    if not 10 <= rate <= 60:
+        raise ValueError('invalid EUR rate')
+    return {'rate': rate, 'date': date.isoformat(), 'source': source}
 
 
 def parse_eur(text, today):
-    first, *rows = text.strip().splitlines()
+    first, *rows = text.lstrip('\ufeff').strip().splitlines()
     date = dt.datetime.strptime(first.split()[0], '%d.%m.%Y').date()
-    if not 0 <= (today - date).days <= 7:
-        raise ValueError('stale or future exchange rate')
     for row in rows:
-        parts = row.split('|')
+        parts = [p.strip() for p in row.split('|')]
         if len(parts) == 5 and parts[3] == 'EUR':
-            rate = float(parts[4].replace(',', '.')) / int(parts[2])
-            if not 10 <= rate <= 60:
-                raise ValueError('invalid EUR rate')
-            return {'rate': rate, 'date': date.isoformat(), 'source': CNB_URL}
+            return validated_rate(float(parts[4].replace(',', '.')) / int(parts[2]), date, today, CNB_URL)
     raise ValueError('missing EUR rate')
 
 
-def load_eur():
+def parse_ecb(text, today):
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(text)
+    rates = []
+    for day in root.iter():
+        if not day.get('time'):
+            continue
+        for child in day:
+            if child.get('currency') == 'CZK':
+                rates.append((day.get('time'), child.get('rate')))
+    if not rates:
+        raise ValueError('missing CZK reference rate')
+    date, rate = max(rates)
+    return validated_rate(rate, date, today, ECB_URL)
+
+
+def load_eur(previous=None, today=None):
+    """Official daily reference rates, then last known documented rate (max 7 days).
+    Never invent a rate or extend its original publication date.
+    """
     import requests
+    import xml.etree.ElementTree as ET
     from zoneinfo import ZoneInfo
-    try:
-        r = requests.get(CNB_URL, timeout=(4, 8))
-        r.raise_for_status()
-        return parse_eur(r.text, dt.datetime.now(ZoneInfo('Europe/Prague')).date())
-    except (requests.RequestException, ValueError, IndexError, ZeroDivisionError):
-        return None
+    today = today or dt.datetime.now(ZoneInfo('Europe/Prague')).date()
+    failures = []
+    for url, parser, label in ((CNB_URL, parse_eur, 'ČNB'), (ECB_URL, parse_ecb, 'ECB')):
+        try:
+            r = requests.get(url, timeout=(4, 8), headers={'User-Agent':'PokeSniper/3.8 public price monitor'})
+            r.raise_for_status()
+            rate = parser(r.text, today)
+            rate.update(provider=label, cached=False, failures=failures)
+            return rate
+        except (requests.RequestException, ValueError, TypeError, IndexError, ZeroDivisionError, ET.ParseError) as e:
+            failures.append(label+': '+type(e).__name__)
+    if isinstance(previous, dict) and previous.get('source') in (CNB_URL, ECB_URL):
+        try:
+            rate = validated_rate(previous.get('rate'), previous.get('date'), today, previous['source'])
+            rate.update(provider='ČNB' if previous['source']==CNB_URL else 'ECB',cached=True,failures=failures)
+            return rate
+        except (ValueError,TypeError):
+            pass
+    print('EUR rate unavailable:', ', '.join(failures), flush=True)
+    return None
 
 
 def key(offer):
@@ -91,7 +132,7 @@ def update(state, report, previous=None):
             if obs['currency'] == last['currency'] and obs['native_price'] < last['native_price']:
                 events.append('zlevnění')
             if obs['eligible'] and not last['eligible'] and not events:
-                events.append('nově v limitu')
+                events.append('nově v limitu (kurz EUR)' if obs['currency'] == last['currency'] == 'EUR' and obs['native_price'] == last['native_price'] else 'nově v limitu')
         if not last or last['at'] != ts:
             samples.append(obs)
         rec['samples'] = samples[-60:]

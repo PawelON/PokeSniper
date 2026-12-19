@@ -60,8 +60,8 @@ class DeepTests(unittest.TestCase):
 
     def test_pagination_loop_guard(self):
         pages={BASE:'<a href="/pokemon/?page=1">Pokémon</a>'}
-        for i in range(1,41):
+        for i in range(1,scan.NAV_PAGE_LIMIT+1):
             pages[BASE+f'pokemon/?page={i}']=f'<a href="?page={i+1}">další</a>'
         r=self.run_store(pages)
         self.assertEqual(r['navigation_pending'],1)
-        self.assertEqual(r['pages_checked'],41)
+        self.assertEqual(r['pages_checked'],scan.NAV_PAGE_LIMIT+1)
