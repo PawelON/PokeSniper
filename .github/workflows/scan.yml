@@ -43,7 +43,57 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add docs/ data/history.json data/release_watch.json
+          git add docs/ data/history.json data/release_watch.json data/product_history.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: update PokeSniper scan results'
+            git push
+          fi
+name: PokeSniper scan
+on:
+  workflow_dispatch:
+  schedule:
+    # 09:00 Europe/Prague across CET/CEST; workflow checks local time.
+    - cron: '0 7,8 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: pokesniper-scanner
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Gate scheduled runs to 09:00 Prague local time
+        id: gate
+        shell: bash
+        run: |
+          HOUR=$(TZ=Europe/Prague date +%H)
+          if [[ "${{ github.event_name }}" == 'workflow_dispatch' || "$HOUR" == '09' ]]; then
+            echo 'run=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=no' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install dependencies
+        if: steps.gate.outputs.run == 'yes'
+        run: pip install -r requirements.txt
+      - name: Run offline tests
+        if: steps.gate.outputs.run == 'yes'
+        run: python -m unittest discover -s tests -q
+      - name: Scan stores
+        if: steps.gate.outputs.run == 'yes'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python src/scan.py --max-workers 16 --max-products 0
+      - name: Commit report + dashboard
+        if: steps.gate.outputs.run == 'yes'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/ data/history.json data/release_watch.json data/product_history.json
           if ! git diff --cached --quiet; then
             git commit -m 'chore: update PokeSniper scan results'
             git push
