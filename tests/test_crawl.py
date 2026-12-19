@@ -27,7 +27,7 @@ class CrawlTests(unittest.TestCase):
   def fake_get(url):
    if url not in pages:return (None,'not found')
    return (SimpleNamespace(text=pages[url],url=url,headers={'content-type':'text/html'}),None)
-  with patch.object(scan,'get_url',side_effect=fake_get),patch.dict(scan.ENTRYPOINTS,{},clear=True):
+  with patch.object(scan,'get_url',side_effect=fake_get),patch.dict(scan.ENTRYPOINTS,{},clear=True),patch.object(scan.catalog_sources,'discover',return_value={'candidates':[],'sources':[],'requests':0,'errors':[]}):
    result=scan.scan_store({'id':'999','name':'Sample','url':'https://shop.example/'},8)
   self.assertEqual(result['state'],'partial_products')
   self.assertEqual(result['pages_checked'],2)

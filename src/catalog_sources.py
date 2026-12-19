@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from urllib.parse import urlparse, urljoin, quote
 from urllib.robotparser import RobotFileParser
 import requests
+import crawl_guard
 
 UA = 'PokeSniper/0.3 (+https://github.com/PawelON/PokeSniper; public product-price monitor)'
 HEADERS = {'User-Agent': UA, 'Accept': 'application/json,application/xml,text/xml,text/html;q=0.8', 'Accept-Language': 'cs-CZ,cs;q=0.9,en;q=0.8'}
@@ -26,9 +27,7 @@ ROBOTS_LOCK = threading.Lock()
 
 
 def same_host(a: str, b: str) -> bool:
-    h1 = (urlparse(a).hostname or '').removeprefix('www.').lower()
-    h2 = (urlparse(b).hostname or '').removeprefix('www.').lower()
-    return bool(h1 and h1 == h2)
+    return crawl_guard.same_host(a,b)
 
 
 def detect_platform(html: str) -> str:
@@ -55,14 +54,14 @@ def robots_allowed(url: str) -> bool:
         parser = RobotFileParser()
         parser.set_url(origin + '/robots.txt')
         try:
-            r = requests.get(origin + '/robots.txt', headers=HEADERS, timeout=(3, 5), allow_redirects=True)
+            r = crawl_guard.public_get(requests,origin + '/robots.txt', headers=HEADERS, timeout=(3, 5))
             if r.status_code == 404:
                 parser.parse([])
             elif r.status_code == 200 and len(r.content) <= 1_000_000:
                 parser.parse(r.text.splitlines())
             else:
                 parser = None
-        except requests.RequestException:
+        except (requests.RequestException,crawl_guard.UnsafeURL):
             parser = None
         with ROBOTS_LOCK:
             ROBOTS_CACHE[origin] = parser
@@ -71,12 +70,12 @@ def robots_allowed(url: str) -> bool:
 
 
 def get_public(url: str, base: str, errors: list, metric: dict):
-    if not same_host(url, base) or not robots_allowed(url):
+    if crawl_guard.reject_reason(url) or not same_host(url, base) or not robots_allowed(url):
         errors.append(f'{url}: jiná doména / robots.txt / nedostupná pravidla')
         return None
     metric['requests'] += 1
     try:
-        r = requests.get(url, headers=HEADERS, timeout=(4, 10), allow_redirects=True)
+        r = crawl_guard.public_get(requests,url, headers=HEADERS, timeout=(4, 10),base=base,allowed=robots_allowed)
         if r.status_code in (403,429):metric['blocked']=True
         if r.status_code==429:metric['rate_limited']=True
         if r.status_code != 200 or not same_host(r.url, base):
@@ -92,6 +91,9 @@ def get_public(url: str, base: str, errors: list, metric: dict):
             errors.append(f'{url}: CAPTCHA')
             return None
         return r
+    except crawl_guard.UnsafeURL as e:
+        errors.append(f'{url}: {e}')
+        return None
     except requests.RequestException as e:
         errors.append(f'{url}: {type(e).__name__}')
         return None
@@ -130,7 +132,7 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
     def add(link: str, title: str):
         if max_candidates and len(found) >= max_candidates:
             return
-        if link.startswith('https://') and same_host(link, origin) and looks_like_product(title + ' ' + urlparse(link).path):
+        if not crawl_guard.reject_reason(link) and not crawl_guard.off_topic(title) and link.startswith('https://') and same_host(link, origin) and looks_like_product(title + ' ' + urlparse(link).path):
             found.setdefault(link.split('#')[0], title)
 
     if platform == 'shopify':
@@ -220,7 +222,7 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
             # Prefer product sitemaps before category/content indexes.
             urls.sort(key=lambda x: ('product' not in x.lower() and 'produkt' not in x.lower(), x))
             for link in urls:
-                if link.startswith('https://') and same_host(link, origin) and link not in seen_sitemaps:
+                if not crawl_guard.reject_reason(link) and link.startswith('https://') and same_host(link, origin) and link not in seen_sitemaps:
                     todo.append(link)
         else:
             for link in urls:

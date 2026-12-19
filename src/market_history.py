@@ -46,7 +46,7 @@ def parse_ecb(text, today):
     return validated_rate(rate, date, today, ECB_URL)
 
 
-def load_eur(previous=None, today=None):
+def load_eur(previous=None, today=None, report_failure=False):
     """Official daily reference rates, then last known documented rate (max 7 days).
     Never invent a rate or extend its original publication date.
     """
@@ -71,7 +71,12 @@ def load_eur(previous=None, today=None):
             return rate
         except (ValueError,TypeError):
             pass
-    print('EUR rate unavailable:', ', '.join(failures), flush=True)
+    # Tests deliberately simulate both providers failing. Main logs the actual run's FX status.
+    import logging
+    if report_failure:
+        print('EUR rate unavailable:', ', '.join(failures), flush=True)
+    else:
+        logging.getLogger(__name__).debug('EUR rate unavailable: %s', ', '.join(failures))
     return None
 
 
