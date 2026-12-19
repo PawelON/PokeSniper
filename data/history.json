@@ -88,6 +88,32 @@
       "https://pokemon-karty.cz/produkt/pokemon-scarlet-and-violet-wild-force-booster-box-japan/",
       "https://www.realmerch.store/pokemon-tcg--me06---delta-reign---elite-trainer-box/",
       "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/"
+    ],
+    "verified_offers": 224,
+    "premium_to_review": 11,
+    "detail_checks": 3995,
+    "candidates_total": 4156,
+    "scan_duration_seconds": 711.6,
+    "discovery_limited": 144,
+    "market_changes": 7,
+    "detail_coverage_pct": 96.13,
+    "stores_count": 172
+  },
+  {
+    "timestamp": "2026-12-19T19:51:03.825595+00:00",
+    "pages_loaded": 78,
+    "verified_offers": 77,
+    "eligible": 1,
+    "premium_to_review": 8,
+    "detail_checks": 2986,
+    "candidates_total": 3239,
+    "scan_duration_seconds": 649.7,
+    "discovery_limited": 70,
+    "market_changes": 0,
+    "detail_coverage_pct": 92.19,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box"
     ]
   }
 ]
