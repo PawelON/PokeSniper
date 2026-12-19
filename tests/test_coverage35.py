@@ -27,7 +27,7 @@ class Coverage(unittest.TestCase):
     def test_aggregate(self):
         self.assertIsNone(read(ld([OFFER,OFFER])+PARAM)[0])
     def test_other_currency(self):
-        self.assertEqual(read(ld(dict(OFFER,priceCurrency='EUR'))+PARAM)[1],'jiná měna')
+        self.assertEqual(read(ld(dict(OFFER,priceCurrency='EUR'))+PARAM)[1],'chybí kurz EUR')
     def test_og_fallback(self):
         og=''.join(f'<meta property="{k}" content="{v}">' for k,v in [('og:type','product'),('product:price:amount','1699'),('product:price:currency','CZK'),('product:availability','in stock')])
         self.assertTrue(read(ld({})+PARAM+og)[0]['eligible'])
@@ -62,7 +62,7 @@ class Coverage(unittest.TestCase):
             root=Path(td)
             (root/'data').mkdir()
             (root/'data/stores.csv').write_bytes((ROOT/'data/stores.csv').read_bytes())
-            with patch.object(scan,'ROOT',root),patch.object(scan,'get_url',return_value=(None,'HTTP 403 (blokace / limit)')),patch.object(scan.release_watch,'watch',return_value={}),patch.object(scan,'notify_discord'),patch.object(sys,'argv',['scan']),contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(scan.market_history,'load_eur',return_value=None),patch.object(scan,'ROOT',root),patch.object(scan,'get_url',return_value=(None,'HTTP 403 (blokace / limit)')),patch.object(scan.release_watch,'watch',return_value={}),patch.object(scan,'notify_discord'),patch.object(sys,'argv',['scan']),contextlib.redirect_stdout(io.StringIO()):
                 scan.main()
             r=json.loads((root/'docs/report.json').read_text())
             self.assertEqual([x['id'] for x in r['stores']],list(range(1,173)))

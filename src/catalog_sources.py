@@ -75,11 +75,13 @@ def get_public(url: str, base: str, errors: list, metric: dict):
     try:
         r = requests.get(url, headers=HEADERS, timeout=(4, 10), allow_redirects=True)
         if r.status_code in (403,429):metric['blocked']=True
+        if r.status_code==429:metric['rate_limited']=True
         if r.status_code != 200 or not same_host(r.url, base) or len(r.content) > MAX_SITEMAP_BYTES:
             errors.append(f'{url}: HTTP {r.status_code} / přesměrování / příliš velká odpověď')
             return None
         if 'captcha' in r.text[:3000].lower():
             metric['blocked']=True
+            metric['challenge']=True
             errors.append(f'{url}: CAPTCHA')
             return None
         return r
@@ -186,4 +188,4 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
             for link in urls:
                 add(link, urlparse(link).path)
     if todo and len(seen_sitemaps)>=SITEMAP_LIMIT:limits.append('sitemap')
-    return {'limits':limits,'blocked':metric.get('blocked',False),'platform': platform, 'candidates': list(found.items()), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}
+    return {'limits':limits,'blocked':metric.get('blocked',False),'rate_limited':metric.get('rate_limited',False),'challenge':metric.get('challenge',False),'platform': platform, 'candidates': list(found.items()), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}
