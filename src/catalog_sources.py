@@ -15,8 +15,8 @@ UA = 'PokeSniper/0.3 (+https://github.com/PawelON/PokeSniper; public product-pri
 HEADERS = {'User-Agent': UA, 'Accept': 'application/json,application/xml,text/xml,text/html;q=0.8', 'Accept-Language': 'cs-CZ,cs;q=0.9,en;q=0.8'}
 TOKENS = re.compile(r'(pokemon|pok[eé]mon)', re.I)
 PRODUCT = re.compile(r'(elite[\s\-_]*trainer|\betb\b|booster[\s\-_]*(box|bundle|display)|premium[\s\-_]*collection|figure[\s\-_]*collection|ultra[\s\-_]*premium|\bupc\b)', re.I)
-PAGE_LIMIT = 2
-SITEMAP_LIMIT = 3
+PAGE_LIMIT = 20
+SITEMAP_LIMIT = 20
 MAX_SITEMAP_BYTES = 2_500_000
 ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
 ROBOTS_LOCK = threading.Lock()
@@ -74,10 +74,12 @@ def get_public(url: str, base: str, errors: list, metric: dict):
     metric['requests'] += 1
     try:
         r = requests.get(url, headers=HEADERS, timeout=(4, 10), allow_redirects=True)
+        if r.status_code in (403,429):metric['blocked']=True
         if r.status_code != 200 or not same_host(r.url, base) or len(r.content) > MAX_SITEMAP_BYTES:
             errors.append(f'{url}: HTTP {r.status_code} / přesměrování / příliš velká odpověď')
             return None
         if 'captcha' in r.text[:3000].lower():
+            metric['blocked']=True
             errors.append(f'{url}: CAPTCHA')
             return None
         return r
@@ -99,10 +101,11 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
     errors: list[str] = []
     sources: list[str] = []
     found: dict[str, str] = {}
+    limits = []
     metric = {'requests': 0}
 
     def add(link: str, title: str):
-        if len(found) >= max_candidates:
+        if max_candidates and len(found) >= max_candidates:
             return
         if link.startswith('https://') and same_host(link, origin) and looks_like_product(title + ' ' + urlparse(link).path):
             found.setdefault(link.split('#')[0], title)
@@ -127,6 +130,8 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
                     add(origin + '/products/' + handle, str(p.get('title', '')))
             if len(products) < 250:
                 break
+        else:
+            limits.append(platform)
 
     if platform == 'woocommerce':
         for page in range(1, PAGE_LIMIT + 1):
@@ -149,12 +154,14 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
                         add(link, re.sub(r'<[^>]+>', ' ', str(p.get('name', ''))))
             if len(products) < 60:
                 break
+        else:
+            limits.append(platform)
 
     # Sitemaps exist on multiple platforms; even Shoptet stores without a public
     # feed often expose search-indexable product URLs here.
     todo = [origin + '/sitemap.xml']
     seen_sitemaps = set()
-    while todo and len(seen_sitemaps) < SITEMAP_LIMIT and len(found) < max_candidates:
+    while todo and len(seen_sitemaps) < SITEMAP_LIMIT and (not max_candidates or len(found) < max_candidates) and not metric.get('blocked'):
         sitemap = todo.pop(0)
         if sitemap in seen_sitemaps:
             continue
@@ -172,10 +179,11 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
         if root.tag.rsplit('}', 1)[-1].lower() == 'sitemapindex':
             # Prefer product sitemaps before category/content indexes.
             urls.sort(key=lambda x: ('product' not in x.lower() and 'produkt' not in x.lower(), x))
-            for link in urls[:100]:
+            for link in urls:
                 if link.startswith('https://') and same_host(link, origin) and link not in seen_sitemaps:
                     todo.append(link)
         else:
-            for link in urls[:10000]:
+            for link in urls:
                 add(link, urlparse(link).path)
-    return {'platform': platform, 'candidates': list(found.items()), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}
+    if todo and len(seen_sitemaps)>=SITEMAP_LIMIT:limits.append('sitemap')
+    return {'limits':limits,'blocked':metric.get('blocked',False),'platform': platform, 'candidates': list(found.items()), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}
