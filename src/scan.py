@@ -5,19 +5,21 @@ import concurrent.futures
 import csv
 import datetime as dt
 import html
+import heapq
 import json
 import os
 import random
 import re
 import time
 import threading
-from collections import Counter, deque
+from collections import Counter, deque, OrderedDict
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urldefrag, parse_qsl
 from zoneinfo import ZoneInfo
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, SoupStrainer
 import catalog_sources
 import release_watch
 import market_history
@@ -47,6 +49,8 @@ KNOWN_URLS = {
  'ShadowBall':'https://shadowball.cz/', 'Sparkys':'https://www.sparkys.cz/',
  'Planeta Her':'https://www.planetaher.cz/', 'Zboží.cz':'https://www.zbozi.cz/',
  'Heureka':'https://www.heureka.cz/',
+ 'Moje Kartičky':'https://www.hokejovekarticky.cz/',
+ 'Onderhaus':'https://onderhaus.cz/', 'PokeTCG':'https://pokectcg.cz/',
 }
 
 
@@ -213,12 +217,38 @@ def language(soup,prod,name):
  if affirmative:return 'popis EN'
  return 'chybí EN'
 
+class FreshPages:
+ """Bounded per-store cache of successful HTML fetched during this run only.
+ Never reuse yesterday's prices, errors, or a guessed URL alias.
+ """
+ def __init__(self,max_bytes=16_000_000):
+  self.pages=OrderedDict();self.bytes=0;self.limit=max_bytes;self.hits=0
+ def remember(self,url,resp,size=None):
+  if not same_host(resp.url,url) or crawl_guard.reject_reason(resp.url):return
+  if size is None:size=len(resp.text)*4
+  if size>self.limit:return
+  for key in dict.fromkeys((url_key(url),url_key(resp.url))):
+   if key in self.pages:self.bytes-=self.pages.pop(key)[1]
+   while self.pages and self.bytes+size>self.limit:
+    self.bytes-=self.pages.popitem(last=False)[1][1]
+   self.pages[key]=(resp,size);self.bytes+=size
+ def get(self,url):
+  key=url_key(url)
+  if key not in self.pages:return None
+  self.pages.move_to_end(key);self.hits+=1
+  return self.pages[key][0]
+
+
 def product_detail(url, shop_name, expected_name=None):
  reason=crawl_guard.reject_reason(url)
  if reason:return None,reason
  if expected_name and crawl_guard.off_topic(expected_name):return None,'mimo Pokémon TCG'
- resp,error=get_url(url)
- if error:return None,error
+ cache=getattr(local,'fresh_pages',None)
+ resp=cache.get(url) if cache is not None else None
+ if resp is None:
+  resp,error=get_url(url)
+  if error:return None,error
+  if cache is not None and url_key(url)!=url_key(resp.url):cache.remember(url,resp)
  if not resp.url.startswith(('http://','https://')) or not same_host(resp.url,url):return None,'jiná doména'
  if crawl_guard.reject_reason(resp.url):return None,crawl_guard.reject_reason(resp.url)
  soup=BeautifulSoup(resp.text,'html.parser')
@@ -296,7 +326,7 @@ def outcome(o):
 # Crawl only category/listing pages; every price still comes from a distinct product detail.
 CATEGORY_LINK = re.compile(r'(pokemon|pok[eé]mon|\betb\b|elite.trainer|booster|sealed|karetn[ií]|kart[iy]|tcg)', re.I)
 EXCLUDE_LINK = re.compile(r'(singles|kusov[eé]|jednotliv[eé]|p[oó]ukaz|obaly|doplnky|p[rř][ií]slu[sš]enstv[ií]|blog|contact|kontakt|login|registrace|\?add-to-cart)', re.I)
-PAGINATION = re.compile(r'(?:[?&](?:page|paged|pagenumber|strana|offset)=|/strana-\d+/|/page/\d+/)', re.I)
+PAGINATION = re.compile(r'(?:[?&](?:page|paged|pagenumber|strana|offset)=|/(?:strana-|pg-|page/)\d+(?:/|[?#]|$))', re.I)
 NAV_PAGE_LIMIT = 60
 NAV_CATEGORY_LIMIT = 12
 NAV_FACET_LIMIT = 8
@@ -310,6 +340,7 @@ OFF_TOPIC_GAMES = {'mtg','magic','magic-the-gathering','yugioh','yu-gi-oh','lorc
 def meaningful_query(url):
  return [(k,v) for k,v in parse_qsl(urlparse(url).query,keep_blank_values=True) if k.lower() not in TRACKING_KEYS and not k.lower().startswith('utm_')]
 
+@lru_cache(maxsize=32768)
 def url_key(url):
  """Deduplicate fragments, tracking parameters and reordered unique query keys.
  Keep all unknown/variant parameters and the original URL for actual requests.
@@ -341,9 +372,9 @@ def listing_url(url):
  path=urlparse(url).path.lower().rstrip('/')
  return bool(re.search(r'/product-category/|/kategorie-produktu/',path) or re.search(r'/collections/[^/]+$',path))
 
-def get_candidates(soup,base,max_items):
+def get_candidates(soup,base,max_items,products=None):
  seen=set();candidates=[]
- for prod in parse_jsonld(soup):
+ for prod in (parse_jsonld(soup) if products is None else products):
   n=clean_text(prod.get('name',''))
   if not category(n):continue
   u=prod.get('url') or ''
@@ -351,7 +382,7 @@ def get_candidates(soup,base,max_items):
   if isinstance(u,str) and u:
    link=crawl_guard.resolve_link(base,u)
    if link:candidates.append((link,n))
- for a in soup.select('a[href]'):
+ for a in soup.find_all('a',href=True):
   name=clean_text(a.get_text(' ',strip=True) or (a.find('img').get('alt','') if a.find('img') else ''))
   href=a.get('href','')
   if not href or href.startswith(('javascript:','mailto:','#')):continue
@@ -372,7 +403,7 @@ def get_candidates(soup,base,max_items):
 def category_pages(soup,base,max_items=6):
  """Discover relevant navigation/category/pagination links, without blindly crawling entire shops."""
  found=[];seen=set()
- for a in soup.select('a[href]'):
+ for a in soup.find_all('a',href=True):
   href=a.get('href','');name=clean_text(a.get_text(' ',strip=True))
   if not href or href.startswith(('javascript:','mailto:','#')) or crawl_guard.off_topic(name):continue
   link=crawl_guard.resolve_link(base,href)
@@ -421,18 +452,34 @@ def prioritize_candidates(found, max_products):
  return result
 
 
+def mark_duplicate_stores(stores):
+ """Preserve all checklist IDs but avoid rescanning the confirmed 121 -> 107 alias."""
+ by_id={int(row['id']):row for row in stores}
+ alias=by_id.get(121);primary=by_id.get(107)
+ if alias and primary and alias['url'] and primary['url'] and same_host(alias['url'],'https://pokectcg.cz/') and same_host(primary['url'],alias['url']):
+  alias['_duplicate_of']=107
+
+
 def scan_store(shop,max_products):
  # One worker per store. Reuse its TCP/TLS connections, never share cookies across stores.
  with requests.Session() as client:
-  local.client=client
-  try:return _scan_store(shop,max_products)
-  finally:del local.client
+  local.client=client;local.fresh_pages=FreshPages()
+  try:
+   with catalog_sources.use_session(client),crawl_guard.count_requests() as requests_count:
+    result=_scan_store(shop,max_products)
+    result['http_requests']=requests_count[0]
+    return result
+  finally:
+   del local.client,local.fresh_pages
 
 def _scan_store(shop,max_products):
  started=time.monotonic()
  local.retries=0;shop=dict(shop)
  name=shop['name'];url=shop['url'].strip() or KNOWN_URLS.get(name,'')
  result={'id':int(shop['id']),'store':name,'site':url,'state':'not_checked','reason':'','candidates':0,'products_checked':0,'offers':[], 'pages_checked':0,'category_pages_checked':0,'checked_urls':[], 'platform':'unknown', 'catalog_endpoints':[], 'feed_candidates':0, 'discovery_requests':0, 'discovery_errors':[], 'elapsed_seconds':0.0, 'candidates_skipped':0,'detail_log':[],'blocked':False}
+ if shop.get('_duplicate_of'):
+  result.update(state='duplicate_store',duplicate_of=shop['_duplicate_of'],reason=f'Duplicitní záznam – skenuje se pod ID {shop["_duplicate_of"]}',elapsed_seconds=round(time.monotonic()-started,2))
+  return result
  if not url:
   result.update(state='missing_url',reason='V databázi není doložená URL prodejce; chybí a nelze ji bezpečně odhadovat')
   result['elapsed_seconds']=round(time.monotonic()-started,2)
@@ -443,15 +490,39 @@ def _scan_store(shop,max_products):
  entry=ENTRYPOINTS.get(int(shop['id']))
  seeds=[entry,url] if entry and entry!=url else [url]
  categories={};queued={};visited=set();errors=[];found=[];found_set=set();any_page=False;platform='unknown'
+ # A heap per budget avoids repeatedly sorting/re-parsing thousands of pending URLs.
+ heaps={bucket:[] for bucket in ('page','category','facet')};serial={};product_keys=set()
+ result['navigation_product_skips']=0
+ def push(link,rank):
+  if link not in serial:serial[link]=len(serial)
+  categories[link]=rank
+  heapq.heappush(heaps[navigation_bucket(link,rank)],(rank,serial[link],link))
+ def is_product_nav(link,rank):
+  # Only skip normal navigation to a URL positively identified by product data.
+  # Pagination, unknown sitemap entries, variants and ambiguous categories stay.
+  return rank>=2 and url_key(link) in product_keys and not listing_url(link) and not PAGINATION.search(link)
+ def next_link(bucket):
+  heap=heaps[bucket]
+  while heap:
+   rank,_,link=heap[0]
+   if categories.get(link)!=rank:heapq.heappop(heap);continue
+   if url_key(link) in visited or is_product_nav(link,rank):
+    heapq.heappop(heap);categories.pop(link)
+    if is_product_nav(link,rank) and url_key(link) not in visited:result['navigation_product_skips']+=1
+    continue
+   return link,rank
+  return None
  def enqueue(link,rank):
   if not link or not link.startswith(('https://','http://')) or not same_host(link,url) or EXCLUDE_LINK.search(link) or navigation_ignored(link):return
   key=url_key(link)
   if key in visited:return
   old=queued.get(key)
   if old is not None:
-   if old in categories:categories[old]=min(categories[old],rank)
+   if old in categories and rank<categories[old]:push(old,rank)
    return
-  queued[key]=link;categories[link]=rank
+  if is_product_nav(link,rank):
+   queued[key]=link;result['navigation_product_skips']+=1;return
+  queued[key]=link;push(link,rank)
  def inspect_page(page,is_category=False):
   nonlocal any_page,platform
   if not page or crawl_guard.reject_reason(page) or url_key(page) in visited or result['blocked'] or not same_host(page,url):return
@@ -465,11 +536,32 @@ def _scan_store(shop,max_products):
   any_page=True;result['pages_checked']+=1
   if is_category:result['category_pages_checked']+=1
   result['checked_urls'].append(resp.url)
-  soup=BeautifulSoup(resp.text,'html.parser')
-  if platform=='unknown':platform=catalog_sources.detect_platform(resp.text)
+  page_text=resp.text
+  local.fresh_pages.remember(page,resp,len(page_text)*4)
+  # Only these tags are used for navigation; detail still parses full HTML.
+  soup=BeautifulSoup(page_text,'html.parser',parse_only=SoupStrainer(['a','link','script','h1']))
+  products=parse_jsonld(soup)
+  if platform=='unknown':platform=catalog_sources.detect_platform(page_text)
   # Candidate URLs are only *candidates*: price/availability are read from product detail.
   visited.add(url_key(resp.url))
-  for link,label in get_candidates(soup,resp.url,0):
+  # Explicit SKU URLs in Product data are not useful catalogue navigation, even
+  # for accessories/singles. Real category pages and pagination stay eligible.
+  for prod in products:
+   link=prod.get('url')
+   if not link and isinstance(prod.get('offers'),dict):link=prod['offers'].get('url')
+   if isinstance(link,str) and link and prod.get('name') and (prod.get('offers') or prod.get('sku') or prod.get('gtin') or prod.get('gtin13')):
+    resolved=crawl_guard.resolve_link(resp.url,link)
+    if resolved and same_host(resolved,url) and not listing_url(resolved) and not PAGINATION.search(resolved):product_keys.add(url_key(resolved))
+  if platform=='shoptet':
+   # Official Shoptet product listing markup: the named data-micro URL is a SKU,
+   # not a category. Do not rely on generic CSS classes or arbitrary slugs.
+   # https://developers.shoptet.com/home/shoptet-tools/editing-templates/structured-data/
+   for a in soup.find_all('a',attrs={'data-micro':'url','href':True}):
+    label=a.find(attrs={'data-micro':'name'})
+    if label is None or not clean_text(label.get_text(' ',strip=True)):continue
+    resolved=crawl_guard.resolve_link(resp.url,a['href'])
+    if resolved and same_host(resolved,url) and not listing_url(resolved) and not PAGINATION.search(resolved):product_keys.add(url_key(resolved))
+  for link,label in get_candidates(soup,resp.url,0,products):
    if url_key(link) not in found_set:
     found_set.add(url_key(link));found.append((link,label))
   # Follow explicit next links even when pagination uses a cursor.
@@ -482,11 +574,38 @@ def _scan_store(shop,max_products):
    if PAGINATION.search(link):enqueue(link,1)
    elif url_key(link) not in found_set:
     enqueue(link,2 if SITE_HINT.search(link) else 3 if re.search('pok[eé]mon',link,re.I) else 4)
-  if len(parse_jsonld(soup))==1 and category(clean_text(soup.h1.get_text(' ',strip=True) if soup.h1 else '')):
+  if len(products)==1 and category(clean_text(soup.h1.get_text(' ',strip=True) if soup.h1 else '')):
    if url_key(resp.url) not in found_set:
     found_set.add(url_key(resp.url));found.insert(0,(resp.url,''))
 
+ def discover_feed():
+  # Platform-specific public sources discover candidates; product details still require
+  # independently verified CZK price, availability and explicit EN language.
+  if any_page and not result['blocked']:
+   discovered=catalog_sources.discover(url,platform,max_candidates=0)
+   result['feed_limits']=discovered.get('limits',[])
+   # A restricted API is not the same as a blocked HTML catalogue. Stop all
+   # requests after 429 or an explicit challenge, but preserve public HTML links
+   # already gathered when a feed merely returns HTTP 403.
+   result['feed_blocked']=bool(discovered.get('blocked'))
+   result['blocked']=bool(discovered.get('rate_limited') or discovered.get('challenge'))
+   result['feed_rate_limited']=bool(discovered.get('rate_limited'))
+   result['catalog_endpoints']=discovered['sources']
+   result['feed_candidates']=len(discovered['candidates'])
+   result['discovery_requests']=discovered['requests']
+   result['discovery_errors']=discovered['errors']
+   for link in discovered.get('product_urls',[]):
+    if isinstance(link,str) and not crawl_guard.reject_reason(link) and same_host(link,url) and not listing_url(link) and not PAGINATION.search(link):
+     product_keys.add(url_key(link))
+   preferred=[]
+   for link,title in discovered['candidates']:
+    if not crawl_guard.reject_reason(link) and not crawl_guard.off_topic(title) and url_key(link) not in found_set and not listing_url(link) and not PAGINATION.search(link) and not navigation_ignored(link) and not accessory_or_single(title.replace('-',' ').replace('_',' ')):
+     found_set.add(url_key(link));preferred.append((link,title))
+   found.extend(preferred)
+
  for seed in seeds:inspect_page(seed,is_category=(seed==entry))
+ feed_done=any_page and not result['blocked'] and platform!='unknown'
+ if feed_done:discover_feed()
  # Independent budgets: a full pagination queue must not prevent other
  # category roots from being explored. Facets cannot crowd out clean navigation.
  budget={'page':NAV_PAGE_LIMIT,'category':NAV_CATEGORY_LIMIT,'facet':NAV_FACET_LIMIT}
@@ -500,49 +619,36 @@ def _scan_store(shop,max_products):
    link=item['url'];rank=item.get('rank',3)
    if not isinstance(rank,int) or not 0<=rank<=4:continue
    enqueue(link,rank)
-   if carried<NAV_CARRY_LIMIT and link in categories and navigation_bucket(link,rank)!='facet':
+   if carried<NAV_CARRY_LIMIT and link in categories and not is_product_nav(link,rank) and navigation_bucket(link,rank)!='facet':
     categories.pop(link);carried+=1;inspect_page(link,is_category=True)
     if result['blocked']:break
  result['navigation_carried']=carried
  while categories and not result['blocked']:
-  for link in list(categories):
-   if url_key(link) in visited:categories.pop(link)
-  options=[(link,rank) for link,rank in categories.items() if used[navigation_bucket(link,rank)]<budget[navigation_bucket(link,rank)]]
-  if not options:break
-  # Explore a category root regularly instead of spending the whole scan on the
-  # first category's pagination. Explicit next links retain priority within pages.
   prefer_category=used['page']>=4*(used['category']+1)
-  link,rank=min(options,key=lambda item:(navigation_bucket(*item)=='facet',
-      0 if prefer_category and navigation_bucket(*item)=='category' else 1,item[1]))
-  categories.pop(link);used[navigation_bucket(link,rank)]+=1
+  order=('category','page','facet') if prefer_category else ('page','category','facet')
+  option=None
+  for bucket in order:
+   if used[bucket]<budget[bucket]:
+    option=next_link(bucket)
+    if option:break
+  if not option:break
+  link,rank=option
+  categories.pop(link);used[bucket]+=1
   inspect_page(link,is_category=True)
- remaining=[(u,r) for u,r in categories.items() if url_key(u) not in visited]
+ # Target-product URLs removed from navigation still appear in the detail queue.
+ # Known unrelated SKUs need neither catalogue traversal nor a detail scan.
+ remaining=[]
+ for u,r in categories.items():
+  if url_key(u) in visited:continue
+  if is_product_nav(u,r):result['navigation_product_skips']+=1;continue
+  remaining.append((u,r))
  remaining.sort(key=lambda item:(navigation_bucket(*item)=='facet',item[1]))
  result['navigation_pending']=len(remaining)
  result['navigation_budget_used']=dict(used)
  result['navigation_backlog']=[dict(url=u,rank=r) for u,r in remaining[:NAV_BACKLOG_LIMIT]]
  result['navigation_backlog_omitted']=max(0,len(remaining)-NAV_BACKLOG_LIMIT)
- # Platform-specific public sources discover candidates; product details still require
- # independently verified CZK price, availability and explicit EN language.
  result['platform']=platform
- if any_page and not result['blocked']:
-  discovered=catalog_sources.discover(url,platform,max_candidates=0)
-  result['feed_limits']=discovered.get('limits',[])
-  # A restricted API is not the same as a blocked HTML catalogue. Stop all
-  # requests after 429 or an explicit challenge, but preserve public HTML links
-  # already gathered when a feed merely returns HTTP 403.
-  result['feed_blocked']=bool(discovered.get('blocked'))
-  result['blocked']=bool(discovered.get('rate_limited') or discovered.get('challenge'))
-  result['feed_rate_limited']=bool(discovered.get('rate_limited'))
-  result['catalog_endpoints']=discovered['sources']
-  result['feed_candidates']=len(discovered['candidates'])
-  result['discovery_requests']=discovered['requests']
-  result['discovery_errors']=discovered['errors']
-  preferred=[]
-  for link,title in discovered['candidates']:
-   if not crawl_guard.reject_reason(link) and not crawl_guard.off_topic(title) and url_key(link) not in found_set and not listing_url(link) and not PAGINATION.search(link) and not navigation_ignored(link) and not accessory_or_single(title.replace('-',' ').replace('_',' ')):
-    found_set.add(url_key(link));preferred.append((link,title))
-  found=found+preferred
+ if not feed_done:discover_feed()
  result['candidates']=len(found)
  seen_offers=set()
  for target,label in prioritize_candidates(found,max_products):
@@ -555,6 +661,7 @@ def _scan_store(shop,max_products):
   result['products_checked']+=1
   if p:seen_offers.add(url_key(p['url']));result['offers'].append(p)
   elif err:errors.append(f'{target}: {err}')
+ result['reused_product_pages']=local.fresh_pages.hits
  result['retries']=local.retries
  result['page_errors']=errors[:6]
  result['candidates_skipped']=len(found)-result['products_checked']
@@ -629,7 +736,7 @@ const counts=r.counts||{},prev=r.previous_counts||{};el('comparison').textConten
 const metrics=[
 ['pages_loaded','Obchody s načtenou stránkou','Alespoň jedna načtená stránka.'],['verified_offers','Potvrzené produkty','Cena, sklad nebo předprodej a explicitní EN.'],['eligible','Nabídky v limitu','Splňují současné filtry; prémiovky se oceňují zvlášť.'],['premium_to_review','Prémiovky k ocenění','Potvrzené EN, cena a dostupnost; hodnotu obsahu je nutné ověřit.'],['manual_candidates','Kandidáti bez EN','Dostupné v cenovém limitu; jazyk nutno ověřit.'],['market_changes','Změny nabídek','Nové nálezy, zlevnění nebo restocky podle historie.'],['detail_coverage_pct','Pokrytí nalezených detailů','Pokusy o detail / objevené URL, nikoli celý katalog.'],['missing_fx','Bez kurzu EUR','Detail odmítnut, chybí doložený kurz.'],['stale_offers','Historické neověřené nabídky','Poslední známé nabídky mimo aktuální výsledky.'],['unavailable_stores','Nepřístupné skeneru','Nepodařilo se načíst ani jednu stránku; neznamená ukončený provoz obchodu.'],
 ['candidates_total','Nalezené odkazy','Kandidáti, včetně možných nerelevantních odkazů.'],['detail_checks','Pokusy o detail','Všechny pokusy včetně chyb.'],['parsed','Rozpoznané nabídky','Získané produktové záznamy, včetně nedostupných.'],['candidates_skipped','Bez pokusu o detail','Zjištěné kandidáty bez pokusu o načtení.'],['stores_queue_done','Obchody s dokončenou frontou','Pokus o všechny nalezené detaily; katalog může být neúplný.'],['discovery_limited','Neprošlá navigace / limit feedu','Zbývající navigační odkazy nebo dosažený limit feedu.'],
-['blocked_stores','Zastavené obchody','Při zjištěné blokaci HTML, CAPTCHA nebo HTTP 429.'],['feed_blocked_stores','Blokované feedy','API či sitemap omezeny; HTML mohlo být dostupné.'],['missing_url','Chybějící URL','Nedohledané adresy obchodů.'],['retries','Opakované požadavky','Dodatečné pokusy po přechodných chybách.'],['stores_count','Obchody v databázi','Položky checklistu.'],['pages_total','Načtené stránky celkem','Vstupní a katalogové stránky bez detailů.'],['category_pages','Katalogové podstránky','Úspěšně načtená navigace a stránkování.'],['fully_audited','Kompletně prověřené katalogy','Úplnost aktuálně nelze prokázat.'],['unverified_stores','Obchody bez záznamů','Nebyl získán produktový záznam.']];
+['blocked_stores','Zastavené obchody','Při zjištěné blokaci HTML, CAPTCHA nebo HTTP 429.'],['feed_blocked_stores','Blokované feedy','API či sitemap omezeny; HTML mohlo být dostupné.'],['missing_url','Chybějící URL','Nedohledané adresy obchodů.'],['retries','Opakované požadavky','Dodatečné pokusy po přechodných chybách.'],['stores_count','Obchody v databázi','Položky checklistu včetně explicitně označených duplicit.'],['pages_total','Načtené stránky celkem','Vstupní a katalogové stránky bez detailů.'],['category_pages','Katalogové podstránky','Úspěšně načtená navigace a stránkování.'],['fully_audited','Kompletně prověřené katalogy','Úplnost aktuálně nelze prokázat.'],['unverified_stores','Obchody bez záznamů','Nebyl získán produktový záznam.']];
 const lowerBetter=new Set(['candidates_skipped','discovery_limited','blocked_stores','feed_blocked_stores','missing_url','retries','unverified_stores','missing_fx','unavailable_stores']);const neutralMetrics=new Set(['parsed','pages_total','category_pages','candidates_total','detail_checks','market_changes','discovery_limited','discounts','restocks','stores_count','stale_offers']);
 const fmt=n=>n==null?'—':Number(n).toLocaleString('cs-CZ',{maximumFractionDigits:2});const price=o=>fmt(o.price)+' Kč'+(o.native_currency==='EUR'?' (originál '+fmt(o.native_price)+' EUR)':'');
 const link=o=>'<a href="'+safe(o.url)+'" target="_blank" rel="noopener noreferrer">'+safe(o.title)+'</a>';
@@ -645,7 +752,7 @@ if(health.status==='degraded'){
 const stale=(r.last_known_offers||[]).filter(o=>o.stale);
 el('stale-panel').hidden=!stale.length;
 el('stale-offers').innerHTML=stale.map(o=>'<tr><td>'+link(o)+'<br><small>'+safe(o.kind==='premium'?'prémiovka k ocenění':o.category)+'</small></td><td>'+safe(o.store)+'</td><td>'+safe(price(o))+'</td><td>'+safe(new Date(o.last_seen).toLocaleString('cs-CZ',{timeZone:'Europe/Prague'}))+'<br><small>Dříve: '+safe(o.availability)+'</small></td><td class="warning">'+safe(o.stale_reason||'neověřeno nyní')+'</td></tr>').join('');
-const stateLabels={unavailable:'Nepřístupný skeneru',partial_products:'Částečně prověřeno',products_unverified:'Bez ověřeného detailu',no_products_discovered:'Bez nalezených produktů',missing_url:'Chybí URL',invalid_url:'Neplatná URL',error:'Chyba skenu'};
+const stateLabels={unavailable:'Nepřístupný skeneru',partial_products:'Částečně prověřeno',products_unverified:'Bez ověřeného detailu',no_products_discovered:'Bez nalezených produktů',missing_url:'Chybí URL',invalid_url:'Neplatná URL',error:'Chyba skenu',duplicate_store:'Duplicitní záznam'};
 const shortDate=ts=>new Date(ts).toLocaleString('cs-CZ',{timeZone:'Europe/Prague',day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
 const amount=(n,suffix='')=>n==null?'—':fmt(n)+suffix;
 const historyRows=(Array.isArray(DATA.history)?DATA.history:[]).filter(x=>x.timestamp).slice(-60);
@@ -701,7 +808,7 @@ function historyTable(){
  return '<tr><td>'+link(o)+'<details><summary>'+h.length+' pozorování</summary>'+trend+'</details></td><td>'+safe(o.store)+'</td><td>'+safe(price(o))+'</td><td>'+fmt(lo)+' Kč</td></tr>'}).join('')||empty(4,'Pro tento filtr není historie.');
 }
 el('price-filter').addEventListener('input',historyTable);historyTable();
-el('perf-line').textContent='Čas samotného skenování: '+(counts.scan_duration_seconds??'—')+' s • pokusů o načtení '+(counts.detail_checks??'—')+' produktových stránek • '+(counts.candidates_skipped??'—')+' nezkontrolovaných kandidátů.';
+el('perf-line').textContent='Čas samotného skenování: '+(counts.scan_duration_seconds??'—')+' s • '+(counts.detail_checks??'—')+' pokusů o kontrolu detailu • '+(counts.candidates_skipped??'—')+' nezkontrolovaných kandidátů.'+(counts.http_requests==null?'':' HTTP požadavků na obchody: '+fmt(counts.http_requests)+' • detailů z dnešní paměti: '+fmt(counts.reused_product_pages)+' • produktových odkazů vyřazených z navigace: '+fmt(counts.navigation_product_skips)+'.')+(counts.duplicate_stores?' Duplicitních záznamů: '+fmt(counts.duplicate_stores)+'.':'');
 el('slow').innerHTML=(counts.slow_stores||[]).map(o=>`<tr><td>${safe(o.store)}</td><td>${safe(o.seconds)} s</td></tr>`).join('')||'<tr><td colspan="2" class="muted">Metriky zatím nejsou dostupné.</td></tr>';
 el('perf-line').insertAdjacentHTML('afterend','<h3>Výsledek každého pokusu</h3><p>Limit souběžných obchodů '+(counts.worker_limits||[]).join(' → ')+'</p>'+Object.entries(counts.outcomes||{}).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<div style="margin:5px 0">'+safe(k)+' <b>'+safe(v)+'</b> <progress max="'+counts.detail_checks+'" value="'+v+'"></progress></div>').join(''));
 function audit(){let q=el('filter').value.toLocaleLowerCase('cs');el('audit').innerHTML=shops.filter(s=>(JSON.stringify(s)+' '+(stateLabels[s.state]||'')).toLocaleLowerCase('cs').includes(q)).map(s=>`<tr><td>${safe(s.id)}</td><td>${s.site?`<a href="${safe(s.site)}" target="_blank" rel="noopener noreferrer">${safe(s.store)}</a>`:safe(s.store)}</td><td class="${s.state==='partial_products'?'yes':s.state==='missing_url'?'no':'warning'}">${safe(stateLabels[s.state]||s.state)}</td><td>${safe(s.products_checked)}</td><td><small>${safe(s.reason)}</small>${s.detail_log?.length?'<details><summary>Detaily ('+s.detail_log.length+')</summary>'+s.detail_log.map(x=>'<div style="overflow-wrap:anywhere">'+safe(x.reason)+' · <a target="_blank" rel="noopener noreferrer" href="'+safe(x.url)+'">'+safe(x.url)+'</a></div>').join('')+'</details>':''}</td></tr>`).join('')}el('filter').addEventListener('input',audit);audit();
@@ -735,12 +842,13 @@ def main():
  with (ROOT/'data/stores.csv').open(encoding='utf-8',newline='') as f:stores=list(csv.DictReader(f))
  if len(stores)!=172 or [int(s['id']) for s in stores]!=list(range(1,173)):raise RuntimeError('Neúplný checklist 1–172')
  if args.limit_stores:stores=stores[:args.limit_stores]
+ mark_duplicate_stores(stores)
  if args.max_products<0:ap.error('--max-products must be >= 0')
  previous={}
  # Start previously expensive shops early to reduce tail latency.
  try:
   previous=json.loads((ROOT/'docs/report.json').read_text(encoding='utf-8'))
-  weights={r['id']:r.get('candidates',0)+r.get('elapsed_seconds',0) for r in previous['stores']}
+  weights={r['id']:r.get('elapsed_seconds',0) or 0.65*r.get('candidates',0) for r in previous['stores']}
   stores.sort(key=lambda r:weights.get(int(r['id']),0),reverse=True)
  except (OSError,ValueError,TypeError,KeyError,AttributeError):previous={}
  if previous.get('sample_only'):previous={}
@@ -769,7 +877,7 @@ def main():
     except Exception as e:
      r={'id':int(shop['id']),'store':shop['name'],'site':shop['url'],'state':'error','reason':type(e).__name__,'candidates':0,'products_checked':0,'offers':[]}
     out.append(r);print(f"[{r['id']:>3}] {r['store']}: {r['state']} ({r['products_checked']} detail attempts)",flush=True)
-    if r['state']=='missing_url':continue
+    if r['state'] in ('missing_url','duplicate_store'):continue
     window.append(bool(r.get('blocked') or r.get('retries') or r.get('feed_rate_limited') or any('429' in x['reason'] for x in r.get('detail_log',[])) or 'Timeout' in r['reason'] or '429' in r['reason']))
     if len(window)==10:
      limit=adapt(limit,ceiling,sum(window));window=[]
@@ -777,7 +885,7 @@ def main():
  out.sort(key=lambda s:s['id'])
  scan_duration=round(time.monotonic()-scan_started,1)
  offers=[x for s in out for x in s['offers']]
- counts={'pages_loaded':sum(s['state'] in ('no_products_discovered','partial_products','products_unverified') for s in out),'fully_audited':0,'verified_offers':sum(bool(o['stock_verified'] and o['english_verified'] and o['price']) for o in offers),'eligible':sum(bool(o['eligible']) for o in offers),'unverified_stores':sum(s['state'] not in ('partial_products',) for s in out),'missing_url':sum(s['state']=='missing_url' for s in out),'states':dict(Counter(s['state'] for s in out)), 'category_pages':sum(s.get('category_pages_checked',0) for s in out),'pages_total':sum(s.get('pages_checked',0) for s in out), 'feed_candidates':sum(s.get('feed_candidates',0) for s in out), 'discovery_requests':sum(s.get('discovery_requests',0) for s in out), 'platforms':dict(Counter(s.get('platform','unknown') for s in out)),
+ counts={'pages_loaded':sum(s['state'] in ('no_products_discovered','partial_products','products_unverified') for s in out),'fully_audited':0,'verified_offers':sum(bool(o['stock_verified'] and o['english_verified'] and o['price']) for o in offers),'eligible':sum(bool(o['eligible']) for o in offers),'unverified_stores':sum(s['state'] not in ('partial_products','duplicate_store') for s in out), 'duplicate_stores':sum(s['state']=='duplicate_store' for s in out),'missing_url':sum(s['state']=='missing_url' for s in out),'states':dict(Counter(s['state'] for s in out)), 'category_pages':sum(s.get('category_pages_checked',0) for s in out),'pages_total':sum(s.get('pages_checked',0) for s in out), 'feed_candidates':sum(s.get('feed_candidates',0) for s in out), 'discovery_requests':sum(s.get('discovery_requests',0) for s in out), 'platforms':dict(Counter(s.get('platform','unknown') for s in out)),
          'scan_duration_seconds':scan_duration,
          'detail_checks':sum(s.get('products_checked',0) for s in out),
          'stores_with_candidates':sum(s.get('candidates',0)>0 for s in out),
@@ -792,13 +900,16 @@ def main():
                missing_fx=counts['outcomes'].get('chybí kurz EUR',0),
                detail_coverage_pct=round(100*counts['detail_checks']/counts['candidates_total'],2) if counts['candidates_total'] else None,
                navigation_pending_total=sum(s.get('navigation_pending',0) for s in out),
-               navigation_carried=sum(s.get('navigation_carried',0) for s in out))
+               navigation_carried=sum(s.get('navigation_carried',0) for s in out),
+               reused_product_pages=sum(s.get('reused_product_pages',0) for s in out),
+               navigation_product_skips=sum(s.get('navigation_product_skips',0) for s in out),
+               http_requests=sum(s.get('http_requests',0) for s in out))
  previous_counts=dict(previous.get('counts',{}))
  if previous_counts.get('candidates_total') and isinstance(previous_counts.get('detail_checks'),(int,float)):
   previous_counts['detail_coverage_pct']=round(100*previous_counts['detail_checks']/previous_counts['candidates_total'],2)
  if 'outcomes' in previous_counts:previous_counts['missing_fx']=previous_counts['outcomes'].get('chybí kurz EUR',0)
  if 'states' in previous_counts:previous_counts['unavailable_stores']=previous_counts['states'].get('unavailable',0)
- report={'version':'3.8.1','fx_eur':FX,'previous_counts':previous_counts,'previous_generated_at':previous.get('generated_at'),'detail_limit':args.max_products,'generated_at':dt.datetime.now(dt.timezone.utc).isoformat(),'stores':out,'offers':offers,'counts':counts,'sample_only':bool(args.limit_stores),'methodology':'Best-effort: veřejný Shopify katalog, WooCommerce Store API, sitemap a kategoriové stránky; Počet pokusů o detail se vztahuje pouze k objeveným URL. Navigace a feedy mají ochranné limity. Objevená URL není dostupná nabídka. 0 plně auditovaných katalogů.'}
+ report={'version':'3.8.2','fx_eur':FX,'previous_counts':previous_counts,'previous_generated_at':previous.get('generated_at'),'detail_limit':args.max_products,'generated_at':dt.datetime.now(dt.timezone.utc).isoformat(),'stores':out,'offers':offers,'counts':counts,'sample_only':bool(args.limit_stores),'methodology':'Best-effort: veřejný Shopify katalog, WooCommerce Store API, sitemap a kategoriové stránky; Počet pokusů o detail se vztahuje pouze k objeveným URL. Navigace a feedy mají ochranné limity. Objevená URL není dostupná nabídka. 0 plně auditovaných katalogů.'}
  recovery=load_recovery(ROOT)
  report['scan_health']=reliability.scan_health(previous,report,recovery)
  report['last_known_offers'],stale=reliability.retain(previous,report,recovery,historical_offer_valid)

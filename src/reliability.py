@@ -108,7 +108,7 @@ def retain(previous,report,recovery,valid):
 
 def scan_health(previous,report,recovery):
     counts=report.get('counts',{})
-    known=max(0,len(report.get('stores',[]))-counts.get('missing_url',0))
+    known=max(0,len(report.get('stores',[]))-counts.get('missing_url',0)-counts.get('duplicate_stores',0))
     loaded=counts.get('pages_loaded',0)
     blocked=counts.get('blocked_stores',0)
     reference=max(loaded,previous.get('counts',{}).get('pages_loaded',0),

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from contextlib import contextmanager
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 MIN_HOST_INTERVAL = 0.35
@@ -20,6 +21,16 @@ GAME = re.compile(r'\b(?:magic the gathering|mtg|yu gi oh|yugioh|lorcana|one pie
 POKEMON = re.compile(r'pok[eé]mon',re.I)
 LOCK=threading.Lock()
 NEXT_START={}
+LOCAL=threading.local()
+
+@contextmanager
+def count_requests():
+    previous=getattr(LOCAL,'requests',None)
+    counter=[0];LOCAL.requests=counter
+    try:yield counter
+    finally:
+        if previous is None:del LOCAL.requests
+        else:LOCAL.requests=previous
 
 
 class UnsafeURL(ValueError):
@@ -119,6 +130,8 @@ def public_get(client,url,*,headers,timeout,base=None,allowed=None):
             raise UnsafeURL('nedovoleno robots.txt / nedostupná pravidla')
         seen.add(url)
         pace(url)
+        counter=getattr(LOCAL,'requests',None)
+        if counter is not None:counter[0]+=1
         r=client.get(url,headers=headers,timeout=timeout,allow_redirects=False)
         if r.status_code not in (301,302,303,307,308):
             return r

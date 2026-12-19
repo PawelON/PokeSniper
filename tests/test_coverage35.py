@@ -66,7 +66,9 @@ class Coverage(unittest.TestCase):
                 scan.main()
             r=json.loads((root/'docs/report.json').read_text())
             self.assertEqual([x['id'] for x in r['stores']],list(range(1,173)))
-            self.assertEqual(r['counts']['blocked_stores']+r['counts']['missing_url'],172)
+            self.assertEqual(r['counts']['blocked_stores']+r['counts']['missing_url']+r['counts']['duplicate_stores'],172)
+            self.assertEqual(r['counts']['duplicate_stores'],1)
+            self.assertEqual(r['counts']['missing_url'],0)
             self.assertEqual(r['counts']['eligible'],0)
             self.assertIn('detail_log',(root/'docs/index.html').read_text())
     def test_partial_with_log(self):

@@ -9,6 +9,7 @@ import gzip
 import io
 import zlib
 import threading
+from contextlib import contextmanager
 import xml.etree.ElementTree as ET
 from urllib.parse import urlparse, urljoin, quote
 from urllib.robotparser import RobotFileParser
@@ -24,6 +25,21 @@ SITEMAP_LIMIT = 20
 MAX_SITEMAP_BYTES = 12_000_000  # bounded XML, including decompressed .gz files
 ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
 ROBOTS_LOCK = threading.Lock()
+LOCAL = threading.local()
+
+@contextmanager
+def use_session(client):
+    """Share the current store's connection pool with its feed/robots fetches."""
+    previous=getattr(LOCAL,'client',None)
+    LOCAL.client=client
+    try:yield
+    finally:
+        if previous is None:del LOCAL.client
+        else:LOCAL.client=previous
+
+
+def client():
+    return getattr(LOCAL,'client',requests)
 
 
 def same_host(a: str, b: str) -> bool:
@@ -54,7 +70,7 @@ def robots_allowed(url: str) -> bool:
         parser = RobotFileParser()
         parser.set_url(origin + '/robots.txt')
         try:
-            r = crawl_guard.public_get(requests,origin + '/robots.txt', headers=HEADERS, timeout=(3, 5))
+            r = crawl_guard.public_get(client(),origin + '/robots.txt', headers=HEADERS, timeout=(3, 5))
             if r.status_code == 404:
                 parser.parse([])
             elif r.status_code == 200 and len(r.content) <= 1_000_000:
@@ -75,7 +91,7 @@ def get_public(url: str, base: str, errors: list, metric: dict):
         return None
     metric['requests'] += 1
     try:
-        r = crawl_guard.public_get(requests,url, headers=HEADERS, timeout=(4, 10),base=base,allowed=robots_allowed)
+        r = crawl_guard.public_get(client(),url, headers=HEADERS, timeout=(4, 10),base=base,allowed=robots_allowed)
         if r.status_code in (403,429):metric['blocked']=True
         if r.status_code==429:metric['rate_limited']=True
         if r.status_code != 200 or not same_host(r.url, base):
@@ -127,13 +143,19 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
     sources: list[str] = []
     found: dict[str, str] = {}
     limits = []
+    product_urls = set()
     metric = {'requests': 0}
 
-    def add(link: str, title: str):
+    def add(link: str, title: str, proven_product=False):
         if max_candidates and len(found) >= max_candidates:
             return
-        if not crawl_guard.reject_reason(link) and not crawl_guard.off_topic(title) and link.startswith('https://') and same_host(link, origin) and looks_like_product(title + ' ' + urlparse(link).path):
-            found.setdefault(link.split('#')[0], title)
+        if not crawl_guard.reject_reason(link) and link.startswith('https://') and same_host(link, origin):
+            normalized=link.split('#')[0]
+            # Product APIs explicitly identify SKU URLs even when the item is out of our scope.
+            # General XML sitemaps may include categories, so don't assume they're all products.
+            if proven_product:product_urls.add(normalized)
+            if not crawl_guard.off_topic(title) and looks_like_product(title + ' ' + urlparse(link).path):
+                found.setdefault(normalized, title)
 
     if platform == 'shopify':
         for page in range(1, PAGE_LIMIT + 1):
@@ -152,7 +174,7 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
             for p in products:
                 if isinstance(p, dict) and isinstance(p.get('handle'), str):
                     handle = quote(p['handle'].strip('/'), safe='-')
-                    add(origin + '/products/' + handle, str(p.get('title', '')))
+                    add(origin + '/products/' + handle, str(p.get('title', '')), True)
             if len(products) < 250:
                 break
         else:
@@ -176,7 +198,7 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
                 if isinstance(p, dict):
                     link = p.get('permalink') or p.get('url')
                     if isinstance(link, str):
-                        add(link, re.sub(r'<[^>]+>', ' ', str(p.get('name', ''))))
+                        add(link, re.sub(r'<[^>]+>', ' ', str(p.get('name', ''))), True)
             if len(products) < 60:
                 break
         else:
@@ -229,4 +251,4 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
                 add(link, urlparse(link).path)
     if todo and len(seen_sitemaps)>=SITEMAP_LIMIT:limits.append('sitemap')
     if metric.get('oversized'):limits.append('velikost feedu')
-    return {'limits':limits,'blocked':metric.get('blocked',False),'rate_limited':metric.get('rate_limited',False),'challenge':metric.get('challenge',False),'platform': platform, 'candidates': list(found.items()), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}
+    return {'limits':limits,'blocked':metric.get('blocked',False),'rate_limited':metric.get('rate_limited',False),'challenge':metric.get('challenge',False),'platform': platform, 'candidates': list(found.items()), 'product_urls':sorted(product_urls), 'sources': sources, 'errors': errors[:6], 'requests': metric['requests']}
