@@ -37,7 +37,7 @@ jobs:
         if: steps.gate.outputs.run == 'yes'
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: python src/scan.py --max-workers 8 --max-products 12
+        run: python src/scan.py --max-workers 16 --max-products 0
       - name: Commit report + dashboard
         if: steps.gate.outputs.run == 'yes'
         run: |
