@@ -58,6 +58,10 @@ def reject_reason(url):
         if p.port not in (None,80,443):
             return 'nestandardní port'
         path=unquote(p.path)
+        if re.search(r'\.(?:jpg|jpeg|png|webp|gif|svg|ico|pdf|mp4)(?:$|/)',path,re.I):
+            return 'statický soubor / obrázek'
+        if re.search(r':(?:dotaz|hlidat-cenu|hlídat-cenu|moznosti-dopravy|možnosti-dopravy|diskuze)(?:/|$)',path,re.I):
+            return 'akční URL (dotaz / hlídání / doprava)'
         if ACTION_PATH.search(path):
             return 'akční URL (košík/účet/objednávka)'
         # Split semicolon-delimited parameters too (some servers still parse these).
