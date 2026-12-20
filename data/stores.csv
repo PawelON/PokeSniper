@@ -2,15 +2,15 @@ id,name,url,country,type,origin,source,old_tin_status,old_tin_url,notes
 1,4KIDS,https://www.4kids.cz/sberatelske-karty,Neověřeno,Retail,Předchozí průzkum / nové hledání,https://www.4kids.cz/sberatelske-karty,Neprověřeno,,
 2,Allegro,https://allegro.cz/kategorie/sberatelske-pokemon-6067,Neověřeno,Marketplace,Předchozí průzkum / nové hledání,https://allegro.cz/kategorie/sberatelske-pokemon-6067,Neprověřeno,,
 3,Alola,https://www.alola.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neověřeno,https://www.alola.cz/tin-plechovky/,
-4,Alza,https://www.alza.cz/,Neověřeno,Retail,POKIS,https://pokis.cz/obchody,Vyprodáno,https://m.alza.cz/hracky/pokemon-tcg-mega-charizard-tin-d13221710.htm,
-5,Alza SK,https://www.alza.sk/,SK,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
+4,Alza,https://www.alza.cz/,Neověřeno,Ruční zdroj,POKIS,https://pokis.cz/obchody,Vyprodáno,https://m.alza.cz/hracky/pokemon-tcg-mega-charizard-tin-d13221710.htm,Pozastaveno na přání uživatele: část sortimentu vyžaduje AlzaPlus+; ručně prověřit dostupnost a případný povolený feed. Znovu zapnout až po potvrzení.
+5,Alza SK,https://www.alza.sk/,SK,Ruční zdroj,POKIS,https://pokis.cz/obchody,Neprověřeno,,Pozastaveno na přání uživatele: část sortimentu vyžaduje AlzaPlus+; ručně prověřit dostupnost a případný povolený feed. Znovu zapnout až po potvrzení.
 6,Azgarra,https://www.azgarra.cz/pokemon-produkty/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL web https://www.azgarra.cz/pokemon-produkty/
 7,Bambule,https://www.bambule.cz/,Neověřeno,Retail,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL existing
 8,Beardex,https://www.beardex.eu/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL web https://www.beardex.eu/
 9,BHAKTI.CZ,https://www.bhakti.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL web https://bhakti.cz/obchodni-podminky/
 10,BlackLotus,https://www.blacklotus.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL existing
 11,Blindbox.cz,https://www.blindbox.cz/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,,Neověřeno,https://pmarket.eu/catalog/114?lang=cs,veřejný webový zdroj
-12,Boosterbox.cz,https://boosterbox.cz/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,,Neprověřeno,,
+12,Boosterbox.cz,https://boosterbox.cz/,Neověřeno,Ruční zdroj,Předchozí průzkum / nové hledání,,Neprověřeno,,Dočasně odloženo – Pokémon zatím v přípravě.
 13,BSCOM,https://www.bscom.cz/pokemon-tcg-c71045/the-pokemon-company/,Neověřeno,Retail,Předchozí průzkum / nové hledání,https://www.bscom.cz/pokemon-tcg-c71045/the-pokemon-company/,Neprověřeno,,
 14,Bubuobchod,https://www.bubuobchod.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
 15,Bulbazard,https://www.bulbazard.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
@@ -57,7 +57,7 @@ id,name,url,country,type,origin,source,old_tin_status,old_tin_url,notes
 56,Joky Cardland,https://www.jokycardland.cz/pokemontcg/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,,Neprověřeno,,URL web https://www.jokycardland.cz/pokemontcg/
 57,Jotunheim,https://www.obchodjotunheim.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
 58,KartaManie,https://www.kartamanie.cz/pokemon-booster,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL web https://www.kartamanie.cz/pokemon-booster
-59,Kartano,https://www.kartano.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL web https://www.kartano.cz/
+59,Kartano,https://www.kartano.cz/,Neověřeno,Ruční zdroj,POKIS,https://pokis.cz/obchody,Neprověřeno,,Dočasně odloženo – Pravděpodobně pouze kusové karty. URL web https://www.kartano.cz/
 60,Kartičkárna,https://www.kartickarna.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
 61,Karty a Kostky,https://www.kartyakostky.eu/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,https://www.kartyakostky.eu/,Neprověřeno,,
 62,Kartyshop,https://www.kartyshop.cz/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,,Neprověřeno,,
@@ -128,7 +128,7 @@ id,name,url,country,type,origin,source,old_tin_status,old_tin_url,notes
 127,Pokélandia,https://eshop.pokelearning.com/karty-doplnky-pokemon/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,https://eshop.pokelearning.com/karty-doplnky-pokemon/,Neprověřeno,,
 128,Pokélio,https://pokelio.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,veřejný webový zdroj
 129,Pokémon-karty.cz,https://pokemon-karty.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Skladem,https://pokemon-karty.cz/produkt/pokemon-mega-charizard-x-ex-tin/,
-130,Pokémoní máma,https://www.pokemonimama.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,veřejný webový zdroj
+130,Pokémoní máma,https://www.pokemonimama.cz/,Neověřeno,Ruční zdroj,POKIS,https://pokis.cz/obchody,Neprověřeno,,Dočasně odloženo – Převážně kusové karty. veřejný webový zdroj
 131,Poképop,https://www.pokepop.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
 132,Pokéshop,https://www.pokeshop.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
 133,Pompo,https://pompo.cz/,Neověřeno,Retail,POKIS,https://pokis.cz/obchody,Neověřeno,https://www.pfuu.cz/produkt/2914978/pokemon-tcg-mega-charizard-tin/,veřejný webový zdroj
@@ -140,7 +140,7 @@ id,name,url,country,type,origin,source,old_tin_status,old_tin_url,notes
 139,Ráj Pokémonů,https://www.rajpokemonu.cz/sealed-produkty/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,https://www.rajpokemonu.cz/sealed-produkty/,Neprověřeno,,
 140,RealMerch,https://www.realmerch.store/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,
 141,Released,https://www.released.cz/pokemon/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,veřejný webový zdroj
-142,Rishada,https://www.rishada.cz/,Neověřeno,Kandidát,Předchozí průzkum / nové hledání,,Neprověřeno,,
+142,Rishada,https://www.rishada.cz/,Neověřeno,Ruční zdroj,Předchozí průzkum / nové hledání,,Neprověřeno,,Dočasně odloženo – Pokémon zatím v přípravě.
 143,Rohlík,https://www.rohlik.cz/,Neověřeno,Retail,Předchozí průzkum / nové hledání,,Neprověřeno,,
 144,Růžovka,https://ruzovka.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Skladem,https://ruzovka.cz/cs/1878-tiny-plechovky,
 145,ShadowBall,https://shadowball.cz/,Neověřeno,Kandidát,POKIS,https://pokis.cz/obchody,Neprověřeno,,URL existing

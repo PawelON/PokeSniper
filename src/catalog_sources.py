@@ -1,6 +1,6 @@
 """Conservative public catalogue discovery for Shopify, WooCommerce and sitemaps.
 
-All endpoints are public, same-origin and checked against robots.txt. This module
+Public, same-host endpoints. Optional robots.txt checks are off by default. This module
 only discovers candidate URLs; offer verification remains in scan.product_detail.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ PRODUCT = re.compile(r'(elite[\s\-_]*trainer|\betb\b|booster[\s\-_]*(box|bundle|
 PAGE_LIMIT = 20
 SITEMAP_LIMIT = 20
 MAX_SITEMAP_BYTES = 12_000_000  # bounded XML, including decompressed .gz files
+CHECK_ROBOTS = False
 ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
 ROBOTS_LOCK = threading.Lock()
 ROBOTS_RATE_LIMITED=set()
@@ -60,10 +61,12 @@ def detect_platform(html: str) -> str:
 
 
 def robots_allowed(url: str) -> bool:
-    """Be conservative about unknown/blocked robots.txt and never bypass disallow."""
+    """Require HTTPS even when optional robots.txt checks are off."""
     u = urlparse(url)
     if u.scheme != 'https' or not u.hostname:
         return False
+    if not CHECK_ROBOTS:
+        return True
     origin = f'{u.scheme}://{u.netloc}'
     with ROBOTS_LOCK:
         cached = ROBOTS_CACHE.get(origin, 'uncached')
@@ -71,7 +74,7 @@ def robots_allowed(url: str) -> bool:
         parser = RobotFileParser()
         parser.set_url(origin + '/robots.txt')
         try:
-            r = crawl_guard.public_get(client(),origin + '/robots.txt', headers=HEADERS, timeout=(3, 5))
+            r = crawl_guard.public_get(client(),origin + '/robots.txt', headers={**HEADERS, 'Accept':'text/plain, */*;q=0.1'}, timeout=(3, 5))
             if r.status_code == 404:
                 parser.parse([])
             elif r.status_code == 200 and len(r.content) <= 1_000_000:
@@ -86,6 +89,12 @@ def robots_allowed(url: str) -> bool:
             ROBOTS_CACHE[origin] = parser
         cached = parser
     return bool(cached is not None and cached.can_fetch(UA, url))
+
+
+def robots_rate_limited(url: str) -> bool:
+    u=urlparse(url)
+    with ROBOTS_LOCK:
+        return f'{u.scheme}://{u.netloc}' in ROBOTS_RATE_LIMITED
 
 
 def get_public(url: str, base: str, errors: list, metric: dict):
@@ -222,10 +231,10 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
     # Sitemaps exist on multiple platforms; even Shoptet stores without a public
     # feed often expose search-indexable product URLs here.
     todo = [origin + '/sitemap.xml']
-    # robots.txt is already fetched for public-source access. Respect its declared
+    # When optional checks are enabled, include declared
     # sitemap locations, which may be different from the conventional URL.
     with ROBOTS_LOCK:
-        parser = ROBOTS_CACHE.get(origin)
+        parser = ROBOTS_CACHE.get(origin) if CHECK_ROBOTS else None
     if parser:
         todo = list(dict.fromkeys([u for u in parser.site_maps() or [] if u.startswith('https://') and same_host(u, origin)] + todo))
     seen_sitemaps = set()
@@ -238,7 +247,7 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
         # The first fetch may have initialized the robots cache.
         if len(seen_sitemaps) == 1 and not metric.get('blocked'):
             with ROBOTS_LOCK:
-                parser = ROBOTS_CACHE.get(origin)
+                parser = ROBOTS_CACHE.get(origin) if CHECK_ROBOTS else None
             if parser:
                 todo = list(dict.fromkeys([u for u in parser.site_maps() or [] if u.startswith('https://') and same_host(u, origin) and u not in seen_sitemaps] + todo))
         if r is None:

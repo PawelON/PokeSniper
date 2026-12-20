@@ -62,14 +62,14 @@ class Coverage(unittest.TestCase):
             root=Path(td)
             (root/'data').mkdir()
             (root/'data/stores.csv').write_bytes((ROOT/'data/stores.csv').read_bytes())
-            with patch.object(scan.market_history,'load_eur',return_value=None),patch.object(scan,'ROOT',root),patch.object(scan,'get_url',return_value=(None,'HTTP 403 (blokace / limit)')),patch.object(scan.release_watch,'watch',return_value={}),patch.object(scan,'notify_discord'),patch.object(sys,'argv',['scan']),contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(scan.market_history,'load_eur',return_value=None),patch.object(scan,'ROOT',root),patch.object(scan,'get_url',return_value=(None,'HTTP 403 (blokace / limit)')),patch.object(scan.catalog_sources,'robots_allowed',return_value=True),patch.object(scan.release_watch,'watch',return_value={}),patch.object(scan,'notify_discord'),patch.object(sys,'argv',['scan']),contextlib.redirect_stdout(io.StringIO()):
                 scan.main()
             r=json.loads((root/'docs/report.json').read_text())
             self.assertEqual([x['id'] for x in r['stores']],list(range(1,173)))
             self.assertEqual(r['counts']['blocked_stores']+r['counts']['missing_url']+r['counts']['duplicate_stores']+r['counts']['manual_sources'],172)
             self.assertEqual(r['counts']['duplicate_stores'],1)
-            self.assertEqual(r['counts']['manual_sources'],1)
-            self.assertEqual(r['counts']['automatic_stores'],170)
+            self.assertEqual(r['counts']['manual_sources'],7)
+            self.assertEqual(r['counts']['automatic_stores'],164)
             self.assertEqual(r['counts']['missing_url'],0)
             self.assertEqual(r['counts']['eligible'],0)
             self.assertIn('detail_log',(root/'docs/index.html').read_text())

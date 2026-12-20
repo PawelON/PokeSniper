@@ -1,7 +1,7 @@
 """Small, host-scoped product adapters. Never use category prices or shop-wide stock."""
 import re
 import json
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlsplit, urljoin, parse_qs
 
 def host(url):
     return (urlsplit(url).hostname or '').removeprefix('www.').lower()
@@ -41,6 +41,68 @@ def result(root,title,price,stocks,fields,name):
 
 def identify(soup,url):
     h=host(url); path=urlsplit(url).path
+    if h=='onderhaus.cz' and valid_candidate_path(url):
+        root=one(soup,'.product-detail-info')
+        if txt(one(root,'.detail-category')).casefold() not in ('pokémon tcg','pokemon tcg'):return None
+        fields=[];stocks=[]
+        for row in root.select('.detail-facts p,.detail-extra p'):
+            label=txt(one(row,'span')).rstrip(':').casefold()
+            value=txt(one(row,'strong'))
+            if label=='jazyk':fields.append(value)
+            if label=='dostupnost':stocks.append(stock_word(value.replace('/',' ')))
+        return result(root,txt(one(root,'h1.detail-title')),txt(one(root,'.detail-price')),stocks,fields,'Onderhaus')
+    if h=='pokehall.cz' and valid_candidate_path(url):
+        if txt(one(soup,'.ele-tcgBar-item.active .ele-tcgBar-name')).casefold() not in ('pokémon','pokemon'):return None
+        title=txt(one(soup,'li.breadcrumb-item.active'))
+        if not title or re.search(r'break|rip.?(&|and)?.?ship|opening',title,re.I):return None
+        if not any(txt(c)=='Sealed' for c in soup.select('.cube-chip-label')):return None
+        headers=[node for node in soup.select('h4') if txt(node).endswith(' nabízí produkt '+title)]
+        if len(headers)!=1:return None
+        seller=txt(headers[0]).removesuffix(' nabízí produkt '+title).strip()
+        prices={txt(x)[3:] for x in soup.select('h6,.cube-card-header > span.subtitle1') if re.fullmatch(r'za [\d ]+ Kč',txt(x))}
+        if not seller or len(prices)!=1:return None
+        flag=headers[0].find_next_sibling()
+        fields=['English'] if flag and flag.name=='img' and flag.get('data-src','').endswith('/ENGLISH.svg') else []
+        item=result(soup,'Pokémon '+title,prices.pop(),[],fields,'PokeHall')
+        item['seller']=seller
+        return item
+    if h in ('cheapgame.cz','logomaty.cz') and re.fullmatch(r'/p-[^/]+/?',path):
+        root=one(soup,'.product-detail')
+        info=one(root,'.product-detail-info')
+        title=one(root,':scope > .container > h2' if h=='cheapgame.cz' else ':scope > .container > h1')
+        if not info or not title:return None
+        price=txt(one(info,'#snippet--price .product-detail-price'))
+        if not re.search(r'\bs DPH$',price,re.I):return None
+        stock=txt(one(info,'#snippet--productInfo .product-detail-in-stock-info'))
+        fields=[]
+        for row in info.select('tr'):
+            cells=row.select('td,th')
+            if len(cells)!=2:continue
+            key=txt(cells[0]).rstrip(':').casefold()
+            if key=='lokalizace':fields.append(txt(cells[1]))
+            if key=='dostupnost' and h=='cheapgame.cz':stock=txt(cells[1])
+        status=stock_word(stock)
+        if re.fullmatch(r'Skladem (?:[1-9]\d* a více kusů|poslední kus|– pouze na našem e-shopu)',stock,re.I):status='instock'
+        item=result(root,txt(title),price,[status],fields,h)
+        if item and re.search(r'natr[žh]ená fólie|natrhlá fólie|poškozen[áýé] (?:obal|fólie|balení)|pomačkaný obal',txt(info)+' '+txt(one(root,'#tab-1')),re.I):
+            item['damaged']=True
+        return item
+    if h=='megaknihy.cz' and re.search(r'/\d+-[^/]+\.html$',path) and soup.select_one('body#product'):
+        root=one(soup,'#primary_block')
+        title=one(soup,'h1.product-name:not(.hidden)')
+        if not root or not title:return None
+        price=txt(one(root,'#our_price_display'))+' '+txt(one(root,'#our_price_currency'))
+        sticky=txt(one(root,'#our-price-display-sticky'))+' '+txt(one(root,'#our-price-currency-sticky'))
+        signals=[]
+        for n in root.select('.avail_list_item.avail_new [itemprop="availability"]'):
+            value=str(n.get('href') or n.get('content') or '').rstrip('/').split('/')[-1].lower()
+            parent=n.find_parent(class_='avail_new')
+            if value=='outofstock' and parent and 'out-of-stock' in parent.get('class',[]):signals.append('outofstock')
+            # Online stock must be explicitly stated, not a cart button or shipping ad.
+            if value=='instock' and parent and stock_word(txt(parent))=='instock':signals.append('instock')
+        r=result(root,txt(title),price,signals,[],'Megaknihy')
+        if r and current_price(sticky)[0] and current_price(sticky)!=current_price(price):r['conflict']=True
+        return r
     if h=='dazzle.sk' and soup.select_one('body[class*="product-product-"]'):
         root=one(soup,'[itemtype="http://data-vocabulary.org/Offer"]')
         if not root:return None
@@ -127,6 +189,74 @@ def identify(soup,url):
         return result(root,txt(one(root,'h1')),txt(one(root,'#cena_vypis_jq')),[stock_word(first)],[],'Nemtoys')
     return None
 
+def listing_path(url):
+    h=host(url);p=urlsplit(url).path.rstrip('/')
+    if h in ('smarty.cz','smarty.sk'):
+        return bool(re.search(r'-4c\d+(?:/|$)',p,re.I))
+    if h=='bscom.cz':
+        return bool(re.search(r'-c\d+(?:/|$)',p,re.I))
+    if h=='kidero.cz':
+        return bool(re.match(r'^/kategorie-\d+(?:/|$)',p))
+    if h=='cardverse.cz':
+        return p in ('/produkty','/en/produkty') or p.startswith(('/kategorie/','/en/kategorie/'))
+    if h=='pokectcg.cz':
+        return bool(p and not p.startswith('/shop/'))
+    if h in ('cheapgame.cz','logomaty.cz'):return p.startswith('/c-')
+    if h=='kaufland.cz':return p.startswith('/t/')
+    if h=='rohlik.cz':return bool(re.match(r'/c\d+-',p))
+    if h=='krakencards.eu':return bool(re.fullmatch(r'/(?:[a-z]{2}/)?products',p))
+    if h=='cardsworld.cz':return p=='/sealed-produkty'
+    if h=='manavault.cz':return p=='/sealed' or p.startswith('/sealed/')
+    if h=='luxor.cz':return bool(re.fullmatch(r'/serie/\d+',p))
+    if h=='colectio.com':return p=='/cz/database/pokemon' or p.startswith('/cz/database/pokemon/theme:')
+
+    return False
+
+def valid_candidate_path(url):
+    """Keep actual hrefs intact; never manufacture a product identifier."""
+    h=host(url);p=urlsplit(url).path.rstrip('/')
+    if h=='onderhaus.cz':
+        ids=parse_qs(urlsplit(url).query,keep_blank_values=True).get('id',[])
+        return p=='/product' and len(ids)==1 and bool(re.fullmatch('[0-9]+',ids[0]))
+    if h=='pokehall.cz':return bool(re.fullmatch('/Offer/[^/]+',p))
+    if h=='lidl.cz':return bool(re.fullmatch(r'/p/[^/]+/p\d+',p))
+    if h in ('smarty.cz','smarty.sk'):return bool(re.search(r'-4p\d+$',p,re.I))
+    if h=='bscom.cz':return bool(re.search(r'_d\d+$',p,re.I))
+    if h=='kidero.cz':return bool(re.match(r'^/produkt/\d+(?:-|$)',p))
+    if h=='pokectcg.cz':return bool(re.fullmatch(r'/shop/[^/]+',p))
+    if h in ('cheapgame.cz','logomaty.cz'):return bool(re.fullmatch(r'/p-[^/]+',p))
+    if h=='kaufland.cz':return bool(re.fullmatch(r'/product/\d+',p))
+    if h=='rohlik.cz':return bool(re.fullmatch(r'/\d+-[^/]+',p))
+    if h=='mironet.cz':return bool(re.search(r'(?:\+|%2[Bb])dp\d+$',p))
+    if h=='krakencards.eu':return bool(re.fullmatch(r'/(?:[a-z]{2}/)?products/sku_[^/]+',p))
+    if h=='allegro.cz':return bool(allegro_id(url))
+    if h=='manavault.cz':return bool(re.fullmatch(r'/produkt/\d+-[^/]+',p))
+    if h=='luxor.cz':return bool(re.fullmatch(r'/v/\d+/[^/]+',p))
+    if h=='cernyrytir.cz':return bool(re.fullmatch(r'/merch/detail/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',p,re.I))
+    if h=='colectio.com':return bool(re.fullmatch(r'/cz/database/pokemon/\d+',p))
+
+    # Cardverse has just migrated. Preserve actual observed legacy redirects and
+    # new SKU links; the selected offer query (nabidka) is not a display setting.
+    return True
+
+def branch_purchase_status(soup,url,prod):
+    """Smarty local-only stock. This never confirms online availability."""
+    if host(url) not in ('smarty.cz','smarty.sk') or not valid_candidate_path(url):return None
+    top=one(soup,'.detail-top-info')
+    box=one(soup,'.buyBox')
+    if not top or not one(top,'h1.detail-title-desktop') or not box:return None
+    offers=prod.get('offers',{})
+    declared=offers.get('availability','') if isinstance(offers,dict) else ''
+    short=txt(one(top,'.detail-shortDescription'))
+    restricted=bool(re.search(r'(?:pouze|jen|iba|len)\s+(?:na|v)\s+(?:prodejnách|predajniach|pobočkách)',short,re.I) or str(declared).rstrip('/').split('/')[-1].lower()=='instoreonly')
+    if not restricted:return None
+    signal=txt(one(box,'.buyBox-link'))
+    if re.search(r'neznám[áa]\s+dostupnost|neznám[áa]\s+dostupnosť|nedostupn|není skladem|nie je na sklade',signal,re.I):return 'dostupnost na prodejně nepotvrzena'
+    # Actual local stock signal, not the generic "Dostupné na prodejně" button.
+    if re.search(r'(?:skladem|na sklade|skladom)\s+(?:celkem\s+|na prodejně\s+|v predajni\s+)?(?:>\s*)?[1-9]\d*(?:\s*[-–+]\s*\d*)?\s*(?:ks|kus)',txt(box),re.I) or re.search(r'k vyzvednutí\s+do\s+\d+\s+min\s+na\s+[1-9]\d*\s+prodejn',signal,re.I):return 'hlášený sklad na prodejně'
+    return 'dostupnost na prodejně nepotvrzena'
+
+
 def pokemon_brand(prod):
     b=prod.get('brand')
     if isinstance(b,dict):b=b.get('name')
@@ -141,6 +271,17 @@ def najada_listing(url):
 
 def pokemon_detail_evidence(soup,prod,url):
     if pokemon_brand(prod):return True
+    if host(url)=='cardsworld.cz' and soup.select_one('body.page-route-product div#detail.detail h1'):
+        off=prod.get('offers')
+        off=off if isinstance(off,dict) else {}
+        description=txt(one(soup,'#detail-anchor-description'))
+        schema_desc=str(prod.get('description') or '')
+        if off.get('url') and same_product_path(url,urljoin(url,str(off['url'])),soup) and re.search(r'\bPok[eé]mon TCG\b',description,re.I) and re.search(r'\bPok[eé]mon TCG\b',schema_desc,re.I):return True
+    if host(url)=='colectio.com' and valid_candidate_path(url) and str(prod.get('category')).casefold()=='pokémon':
+        props=prod.get('additionalProperty',[])
+        if isinstance(props,list) and any(isinstance(x,dict) and x.get('name')=='Typ produktu' and x.get('value')=='Zabalený produkt' for x in props):
+            return True
+
     # Shoptet product detail only; category names in navigation do not count.
     body=soup.select_one('body.type-product.type-detail')
     if body and one(body,'.p-detail-inner h1'):
@@ -189,6 +330,9 @@ def scoped_listing(url):
         # This shop also sells non-Pokémon games; candidate identity checked at detail.
         return True
     if h=='dragon-world.store' and p=='/kategorie-produktu/booster-bundle':return True
+    if h=='cardsworld.cz' and p=='/sealed-produkty':return True
+    if h=='colectio.com' and (p=='/cz/database/pokemon' or p.startswith('/cz/database/pokemon/theme:')):return True
+
     return pokemon_listing(url) or bool(re.search(r'/pokemoni(?:/|$)',p))
 
 def woo_card(a,base):
@@ -269,3 +413,13 @@ def variant_offer(soup,url):
             status=status if status=='outofstock' else None
     return {'price':price,'currency':currency,'availability':status,'label':label(o),
             'code':code,'cosmetic_review':rank>0}
+
+def allegro_id(url):
+    from urllib.parse import parse_qs
+    if host(url)!='allegro.cz':return None
+    u=urlsplit(url)
+    ids=parse_qs(u.query,keep_blank_values=True).get('offerId',[])
+    m=re.fullmatch(r'/nabidka/[^/]+-(\d+)/?',u.path)
+    if m:return m[1] if not ids or ids==[m[1]] else None
+    if re.fullmatch(r'/produkt/[^/]+/?',u.path) and len(ids)==1 and re.fullmatch(r'\d+',ids[0]):return ids[0]
+    return None
