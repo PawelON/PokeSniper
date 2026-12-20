@@ -239,5 +239,45 @@
       "https://www.realmerch.store/pokemon-tcg--me06---delta-reign---elite-trainer-box/",
       "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/"
     ]
+  },
+  {
+    "timestamp": "2026-12-20T11:00:12.744011+00:00",
+    "pages_loaded": 155,
+    "verified_offers": 395,
+    "eligible": 18,
+    "premium_to_review": 27,
+    "detail_checks": 5362,
+    "candidates_total": 5432,
+    "scan_duration_seconds": 1618.0,
+    "discovery_limited": 98,
+    "market_changes": 4,
+    "stale_offers": 1,
+    "unavailable_stores": 15,
+    "automatic_stores": 170,
+    "stores_with_prices": 127,
+    "stores_with_verified": 46,
+    "manual_sources": 1,
+    "detail_coverage_pct": 98.71,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.alola.cz/pokemon-tcg--mega-evolution-delta-reign-elite-trainer-box/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-sword-v-booster-box-korejsky--2/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-single-strike-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-infinity-zone-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-scarlet-violet-wild-force-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-volt-tackle-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-incandescent-arcana-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-battle-region-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-rapid-strike-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-nihil-zero-booster-box-korejsky-/",
+      "https://www.chaotit.cz/pokemon-tcg-delta-reign---elite-trainer-box/",
+      "https://www.chytjevsechny-poke.cz/pokemon-tcg--ninja-spinner---booster-box/",
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.mysidoupe.eu/pokemon-tcg--me06-delta-reign-elite-trainer-box/",
+      "https://www.pokestar.sk/pokemon-tcg-scarlet-violet-super-electric-breaker-booster-box-korejsky-/",
+      "https://www.pokestar.sk/nihil-zero-booster-box-korejsky/",
+      "https://www.realmerch.store/pokemon-tcg--me06---delta-reign---elite-trainer-box/",
+      "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/"
+    ]
   }
 ]
