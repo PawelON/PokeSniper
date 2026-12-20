@@ -5,16 +5,35 @@ on:
     workflows: ['PokeSniper scan']
     types: [completed]
   schedule:
-    # Independent daily check, 17:37 UTC (18:37 CET / 19:37 CEST).
-    - cron: '37 17 * * *'
+    # Independent daily check, after the last scheduled scan.
+    - cron: '37 18 * * *'
+      timezone: Europe/Prague
 permissions:
+  contents: read
   actions: read
   issues: write
+concurrency:
+  group: pokesniper-watchdog
+  cancel-in-progress: false
 jobs:
   check-health:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check published report freshness
+        id: freshness
+        run: python src/schedule_guard.py
       - uses: actions/github-script@v7
+        env:
+          FRESH: ${{ steps.freshness.outputs.fresh }}
+          DUE: ${{ steps.freshness.outputs.due }}
+          LAST_SCAN: ${{ steps.freshness.outputs.last_scan }}
+          LOCAL_DATE: ${{ steps.freshness.outputs.local_date }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -24,21 +43,32 @@ jobs:
             const result = await github.rest.actions.listWorkflowRuns({owner, repo, workflow_id:'scan.yml',per_page:12});
             const runs = result.data.workflow_runs;
             const latest = runs[0];
-            const age = latest ? (Date.now() - new Date(latest.created_at).getTime())/3600000 : Infinity;
-            // A manual scan may satisfy freshness, too; in-progress runs under two hours
-            // aren't mistaken for failures.
-            const ok = latest && age < 32 && (latest.conclusion === 'success' || (latest.status === 'in_progress' && age < 2));
+            const active = runs.some(run =>
+              ['queued', 'in_progress', 'requested', 'waiting', 'pending'].includes(run.status)
+              && (Date.now() - new Date(run.created_at).getTime()) < 2 * 3600000);
+            const fresh = process.env.FRESH === 'yes';
+            const due = process.env.DUE === 'yes';
+            const report = `Published full scan (UTC): ${process.env.LAST_SCAN}\nPrague date: ${process.env.LOCAL_DATE}`;
             const issues = await github.rest.issues.listForRepo({owner,repo,state:'open',per_page:100});
             const existing = issues.data.find(x=>x.title===title && !x.pull_request);
-            if (!ok) {
-              const desc = latest
-                ? `Last scan: ${latest.html_url}\nStatus: ${latest.status}/${latest.conclusion || 'unknown'}\nAge: ${age.toFixed(1)} hours.`
-                : 'No scan workflow runs have been recorded.';
-              core.warning('PokeSniper scan unhealthy: ' + desc);
-              if (!existing) await github.rest.issues.create({owner,repo,title,body:`Automatické skenování je neúspěšné nebo starší než 32 hodin.\n\n${desc}\n\nZkontroluj [Actions](https://github.com/${owner}/${repo}/actions/workflows/scan.yml).`});
-            } else if (existing) {
-              await github.rest.issues.createComment({owner,repo,issue_number:existing.number,body:`Watchdog: poslední běh už je v pořádku (${latest.html_url}).`});
-              await github.rest.issues.update({owner,repo,issue_number:existing.number,state:'closed'});
-            } else {
-              core.info('PokéSniper scan healthy; last run: ' + latest.html_url);
+            if (fresh) {
+              if (existing) {
+                await github.rest.issues.createComment({owner,repo,issue_number:existing.number,body:`Watchdog: dnešní plný report byl publikován.\n\n${report}`});
+                await github.rest.issues.update({owner,repo,issue_number:existing.number,state:'closed'});
+              }
+              core.info('PokéSniper: dnešní report je publikován. ' + report);
+              return;
             }
+            // A skipped or successful workflow is NOT proof of a new scan.
+            // Backups have time until 13:15 Prague; a recent active run gets
+            // up to two hours. Recheck when that run completes.
+            if (!due || active) {
+              core.notice('PokéSniper: dnešní report zatím chybí; čekáme na scan nebo záložní běh. ' + report);
+              return;
+            }
+            const latestRun = latest
+              ? `\nLast workflow: ${latest.html_url}\nStatus: ${latest.status}/${latest.conclusion || 'unknown'}`
+              : '\nNo scan workflow runs have been recorded.';
+            const desc = report + latestRun;
+            core.warning('PokéSniper: dnešní report chybí. ' + desc);
+            if (!existing) await github.rest.issues.create({owner,repo,title,body:`Dnešní plný report nebyl publikován. Úspěšný, ale přeskočený workflow nestačí.\n\n${desc}\n\nZkontroluj [Actions](https://github.com/${owner}/${repo}/actions/workflows/scan.yml).`});
