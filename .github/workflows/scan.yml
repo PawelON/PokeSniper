@@ -18,12 +18,12 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           # Re-read the latest branch after obtaining concurrency, not the
           # potentially stale commit associated with a queued schedule event.
           ref: ${{ github.ref }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Gate scheduled runs by published Prague-date report
@@ -41,7 +41,7 @@ jobs:
         if: steps.gate.outputs.run == 'yes'
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: python src/scan.py --max-workers 16 --max-products 0
+        run: python src/scan.py --max-workers 8 --max-products 0
       - name: Commit report + dashboard
         if: steps.gate.outputs.run == 'yes'
         run: |
