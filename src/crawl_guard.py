@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from email.utils import parsedate_to_datetime
 from contextlib import contextmanager
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
@@ -21,6 +22,29 @@ GAME = re.compile(r'\b(?:magic the gathering|mtg|yu gi oh|yugioh|lorcana|one pie
 POKEMON = re.compile(r'pok[eé]mon',re.I)
 LOCK=threading.Lock()
 NEXT_START={}
+RETRY_UNTIL={}
+SLOW_HOSTS={'cardsworld.cz','cheapgame.cz','logomaty.cz','tcgkarty.cz','kartyakostky.eu','pokekoutek.cz'}
+
+def retry_deadline(value,now):
+    try:
+        text=str(value).strip()
+        if text.isascii() and text.isdigit():return now+int(text)
+        stamp=parsedate_to_datetime(text)
+        if stamp.tzinfo is not None:return max(now,stamp.timestamp())
+    except (ValueError,TypeError,OverflowError,OSError):
+        pass
+    return now+60
+
+def origin_host(url):
+    return (urlsplit(url).hostname or '').lower().removeprefix('www.')
+
+def pause_until(url,deadline):
+    host=origin_host(url)
+    with LOCK:RETRY_UNTIL[host]=max(RETRY_UNTIL.get(host,0),deadline)
+
+def retry_until(url):
+    with LOCK:return RETRY_UNTIL.get(origin_host(url),0)
+
 LOCAL=threading.local()
 
 @contextmanager
@@ -116,7 +140,7 @@ def pace(url):
     with LOCK:
         now=time.monotonic()
         due=max(now,NEXT_START.get(host,now))
-        NEXT_START[host]=due+MIN_HOST_INTERVAL
+        NEXT_START[host]=due+(1.5 if host in SLOW_HOSTS else MIN_HOST_INTERVAL)
     if due>now:time.sleep(due-now)
 
 
@@ -135,10 +159,15 @@ def public_get(client,url,*,headers,timeout,base=None,allowed=None):
         if allowed is not None and not allowed(url):
             raise UnsafeURL('nedovoleno robots.txt / nedostupná pravidla')
         seen.add(url)
+        if retry_until(url)>time.time():raise UnsafeURL('HTTP 429 (Retry-After)')
         pace(url)
         counter=getattr(LOCAL,'requests',None)
         if counter is not None:counter[0]+=1
         r=client.get(url,headers=headers,timeout=timeout,allow_redirects=False)
+        if r.status_code in (429,503):
+            value=getattr(r,'headers',{}).get('Retry-After')
+            if value or r.status_code==429:
+                pause_until(url,retry_deadline(value,time.time()))
         if r.status_code not in (301,302,303,307,308):
             return r
         dest=r.headers.get('Location')
@@ -146,6 +175,7 @@ def public_get(client,url,*,headers,timeout,base=None,allowed=None):
             return r
         target=resolve_link(url,dest)
         if hasattr(r,'close'):r.close()
+        if not target and '/altcha/verify' in dest.lower():raise UnsafeURL('antibot/ověření návštěvníka')
         if not target:raise UnsafeURL('nebezpečné nebo neplatné přesměrování')
         url=target
     raise UnsafeURL('limit přesměrování')

@@ -26,6 +26,7 @@ import market_history
 import crawl_guard
 import reliability
 import store_adapters
+import product_checks
 
 ROOT = Path(__file__).resolve().parents[1]
 UA = 'PokeSniper/0.1 (+https://github.com/PawelON/PokeSniper; public product price monitor)'
@@ -112,6 +113,7 @@ def parse_jsonld(soup):
 
 def accessory_or_single(name):
  n=clean_text(name).lower()
+ if re.search(r'\b(?:hrac[íi] podlo[zž]k\w*|play\s?mat|a[ck]ryl\w* (?:box|for|obal)|ochranný pet box|black star promo|promo \(etb exclusive\))',n):return True
  if any(t in n for t in BAD_TERMS):return True
  # Standalone contents of a sealed box are not the box itself.
  if re.search(r'\b(?:kostk[ay]|kock[ay]|dice|coin|coins|mince|minc[ae]|deck box|dividers?|separátory|předělovače|booklet|hráčsk[áý] příručka|player.s guide|energy cards|energetické karty)\b',n):return True
@@ -190,7 +192,7 @@ def parse_offer(product):
 # Country markers in a product title are hard negative evidence even if the
 # seller uses an English description template. Codes are case-insensitive in
 # explicit language parameters, but uppercase/bracketed in ordinary titles.
-FOREIGN_WORDS=r'\b(?:jp|jpn|japan(?:ese)?|jap|japon\w*|japanštin\w*|japonsk\w*|kor|kr|korea(?:n)?|kore\w*|cn|china|chinese|čín\w*|čínsk\w*|něme\w*|neme\w*|deutsch|german|francouz\w*|francúz\w*|french|italian|španěl\w*|španiel\w*|spanish|italsk\w*|taliansk\w*|portuguese|česk\w*|čeština|slovenčin\w*|slovensk\w*)\b'
+FOREIGN_WORDS=r'\b(?:jp|jpn|japan(?:ese)?|jap|japon\w*|japanštin\w*|japonsk\w*|kórej\w*|indon[eé][sz]\w*|chn|kor|kr|korea(?:n)?|kore\w*|cn|china|chinese|čín\w*|čínsk\w*|něme\w*|neme\w*|deutsch|german|francouz\w*|francúz\w*|french|italian|španěl\w*|španiel\w*|spanish|italsk\w*|taliansk\w*|portuguese|česk\w*|čeština|slovenčin\w*|slovensk\w*)\b'
 FOREIGN_CODES=r'\b(?:DE|FR|IT|ES|PT|KO|ZH|JA|CZ|CS|SK|CHT|CHS)\b'
 
 def foreign_url(url):
@@ -230,7 +232,8 @@ def language(soup,prod,name,extra_fields=()):
  # A foreign-language mention in an unrelated sentence is not a product-language assertion.
  foreign_desc=bool(re.search(r'\b'+explicit+negative+r'|\b'+negative+r'\s+'+descriptor+r'|\b(?:neanglick\w*|není v angličtině|nie je v angličtine|not in english|non-english)\b',desc,re.I))
  # Remove explicit shop/region references from product names only for standard language codes.
- if foreign_title(title) or foreign_desc or re.search(r'\b'+explicit+r'(?:de|fr|it|es|pt|ko|zh|ja|cz|cs|sk)\b',desc,re.I):return 'jiný jazyk nebo rozpor'
+ if foreign_title(title) or product_checks.foreign_section(soup) or foreign_desc or re.search(r'\b'+explicit+r'(?:de|fr|it|es|pt|ko|zh|ja|cz|cs|sk)\b',desc,re.I):return 'jiný jazyk nebo rozpor'
+ if re.search(r'\b(?:asian|asia version)\b',title,re.I):return 'neověřená asijská varianta'
  if fields:
   if any(re.search(negative,x,re.I) or re.search(codes,x,re.I) for x in fields):return 'jiný jazyk nebo rozpor'
   if all(re.search(positive,x,re.I) for x in fields):return 'parametr EN'
@@ -299,6 +302,11 @@ def product_detail(url, shop_name, expected_name=None):
  name=clean_text(str(prod.get('name') or title))
  if store_adapters.host(resp.url)=='nakamacards.cz' and soup.select_one('body.single-product') and name.startswith(title+' |'):
   name=title
+ if source_host=='manavault.cz':
+  m=re.fullmatch(r'/produkt/(-?\d+)-[^/]+/?',urlparse(resp.url).path)
+  if not m or m.group(1)!=str(prod.get('sku')) or not store_adapters.pokemon_brand(prod):return None,'neověřené SKU nebo značka'
+  if not re.search('pok[eé]mon',name,re.I):name='Pokémon '+name
+ if source_host in ('luxor.cz','cernyrytir.cz') and not prod and not soup.find('h1') and not soup.find('a',href=True):return None,'detail vyžaduje JavaScript'
  typ=category(name)
  if not typ and not re.search('pok[eé]mon',name,re.I) and (category(title) or store_adapters.pokemon_detail_evidence(soup,prod,resp.url)):
   if not crawl_guard.off_topic(name) and category('Pokémon '+name):name='Pokémon '+name;typ=category(name)
@@ -306,7 +314,11 @@ def product_detail(url, shop_name, expected_name=None):
  if nonsealed_title(title) or nonsealed_title(name):return None,'jiný stav produktu'
  if accessory_or_single(title) or accessory_or_single(name):return None,'příslušenství / jednotlivá karta'
  if crawl_guard.off_topic(title) or crawl_guard.off_topic(name):return None,'mimo Pokémon TCG'
+ if typ in ('booster_box','bundle') and product_checks.loose_pack(soup,prod):return None,'cena za jednotlivý booster'
  extra=None
+ if not typ:
+  typ=product_checks.extra_product(resp.url,name)
+  if typ:extra='tin mimo limity' if typ=='tin' else 'samostatný booster'
  if not typ and source_host=='onderhaus.cz' and re.search(r'\b1 booster balíček\b',name,re.I):
   typ='single_booster';extra='samostatný booster'
  if not typ and source_host=='lidl.cz' and re.fullmatch(r'Pok[eé]mon TCG: 30th Celebration Poster',name,re.I) and str(prod.get('sku'))==urlparse(resp.url).path.rstrip('/').split('/')[-1][1:]:
@@ -360,6 +372,7 @@ def product_detail(url, shop_name, expected_name=None):
  if isinstance(condition,dict) and condition.get('itemCondition') and str(condition['itemCondition']).lower().rstrip('/').split('/')[-1] in ('usedcondition','damagedcondition','refurbishedcondition'):return None,'jiný stav produktu'
  if not variant and (isinstance(offers,list) and len(offers)>1 or isinstance(offers,dict) and ('lowPrice' in offers or 'aggregateoffer' in str(offers.get('@type')).lower())):return None,'více variant / souhrnná cena'
  if variant and extra:return None,'varianty produktu'
+ code=product_checks.identifier(soup,prod)
  if variant:
   # Source price & availability are tied to the same explicit variant, not OG or JSON-LD aggregates.
   p,status,ok,native,currency=quote_offer({'offers':{'price':variant['price'],'priceCurrency':variant['currency'],'availability':variant['availability']}})
@@ -423,14 +436,15 @@ def product_detail(url, shop_name, expected_name=None):
    if crawl_guard.reject_reason(offer_url) or (urlparse(resp.url).scheme=='https' and urlparse(offer_url).scheme!='https'):return None,'neplatná kanonická URL'
  if extra or seller or source_host=='rohlik.cz':
   if source_host=='allegro.cz':offer_url='https://allegro.cz/nabidka/'+urlparse(resp.url).path.split('/')[-1] if '/nabidka/' in resp.url else resp.url.split('?')[0]+'?offerId='+offer_id
-  return dict(store=shop_name,title=name,category=typ,price=p,currency='CZK' if p else None,native_price=native,native_currency=currency,availability=status,stock_verified=False,english_verified=en,language_evidence=lang,url=offer_url,source=source,threshold=LIMITS.get(typ),eligible=False,value_review_needed=False,packs=packs,per_pack=None,condition_review=True,seller=seller,gtin=prod.get('gtin13'),offer_id=offer_id if source_host=='allegro.cz' else None,review_channel='tržiště' if seller else extra or 'regionální sklad'),None
- return dict(store=shop_name,title=name,category=typ,branch_status=branch_status,price=p,currency='CZK' if p else None,native_price=native,native_currency=currency,fx_date=FX['date'] if currency=='EUR' and FX else None,availability=status,stock_verified=ok is True,english_verified=en,language_evidence=lang,url=offer_url,source=source,threshold=LIMITS[typ],eligible=qualified and typ!='premium',value_review_needed=qualified and typ=='premium',packs=packs,per_pack=round(p/packs,2) if packs and p else None),None
+  return dict(store=shop_name,title=name,category=typ,price=p,currency='CZK' if p else None,native_price=native,native_currency=currency,availability=status,stock_verified=False,english_verified=en,language_evidence=lang,url=offer_url,source=source,threshold=LIMITS.get(typ),eligible=False,value_review_needed=False,packs=packs,per_pack=None,condition_review=True,seller=seller,gtin=code,offer_id=offer_id if source_host=='allegro.cz' else None,review_channel='tržiště' if seller else extra or 'regionální sklad'),None
+ return dict(store=shop_name,title=name,category=typ,gtin=code,branch_status=branch_status,price=p,currency='CZK' if p else None,native_price=native,native_currency=currency,fx_date=FX['date'] if currency=='EUR' and FX else None,availability=status,stock_verified=ok is True,english_verified=en,language_evidence=lang,url=offer_url,source=source,threshold=LIMITS[typ],eligible=qualified and typ!='premium',value_review_needed=qualified and typ=='premium',packs=packs,per_pack=round(p/packs,2) if packs and p else None),None
 
 
 def manual_candidate(o):
  return bool(o.get('stock_verified') and o.get('price') and o['price']<=o['threshold'] and (o.get('condition_review') or o.get('language_evidence') in ('chybí EN','nejednoznačný parametr')) and o.get('language_evidence')!='jiný jazyk nebo rozpor')
 
 def outcome(o):
+ if o.get('gtin_conflict'):return 'rozpor GTIN'
  if o.get('marketplace_min_price') is not None:return 'minimum tržiště / neověřeno'
  if o.get('review_channel'):return o['review_channel']+' / '+o['availability']+' / '+o['language_evidence']
  if not o['price']:return 'chybí cena v Kč'
@@ -448,7 +462,7 @@ NAV_PAGE_LIMIT = 60
 NAV_CATEGORY_LIMIT = 12
 NAV_FACET_LIMIT = 8
 NAV_CARRY_LIMIT = 6
-NAV_BACKLOG_LIMIT = 250
+NAV_BACKLOG_LIMIT = 1000
 TRACKING_KEYS = {'gclid','fbclid','msclkid','yclid','referrer'}
 DISPLAY_KEYS = {'sort','sortby','sorting','order','orderby','direction','view','display','layout','per_page','perpage','pagesize','limit'}
 PAGE_KEYS = {'page','paged','pagenumber','strana','offset','cursor','page_token','pagetoken','after','before'}
@@ -519,7 +533,8 @@ def get_candidates(soup,base,max_items,products=None):
   scoped_product=bool(store_adapters.scoped_listing(base) and store_adapters.host(base)=='nakamacards.cz' and re.match(r'^/produkt/[^/]+/?$',urlparse(urljoin(base,href)).path) and category('Pokémon '+name))
   scoped_verified_card=bool(store_adapters.scoped_listing(base) and category('Pokémon '+name) and ((store_adapters.host(base)=='cardsworld.cz' and a.get('data-link')=='product' and a.get('data-selector')=='name') or (store_adapters.host(base)=='colectio.com' and 'card__name__link' in a.get('class',[]) and store_adapters.valid_candidate_path(urljoin(base,href)))))
   local_card=(store_adapters.host(base)=='onderhaus.cz' and re.search('pok[eé]mon',name,re.I) or store_adapters.host(base)=='pokehall.cz' and category('Pokémon '+name)) and store_adapters.valid_candidate_path(urljoin(base,href))
-  if not (local_card or category(name) or (SITE_HINT.search(href) and CATEGORY_HINT.search(href)) or scoped_sku or scoped_woo or scoped_product or scoped_verified_card):continue
+  mana_stock=store_adapters.host(base)=='manavault.cz' and dict(meaningful_query(base)).get('game')=='pokemon' and href.startswith('/produkt/') and bool(re.search(r'booster|tin\b|elite trainer|collection|bundle',name,re.I))
+  if not (mana_stock or product_checks.extra_product(base,name) or local_card or category(name) or (SITE_HINT.search(href) and CATEGORY_HINT.search(href)) or scoped_sku or scoped_woo or scoped_product or scoped_verified_card):continue
   url=crawl_guard.resolve_link(base,href)
   if not url.startswith(('http://','https://')) or not same_host(url,base):continue
   candidates.append((url,name))
@@ -619,6 +634,9 @@ def scan_store(shop,max_products):
    with catalog_sources.use_session(client),crawl_guard.count_requests() as requests_count:
     result=_scan_store(shop,max_products)
     result['http_requests']=requests_count[0]
+    if result.get('site') and result['state'] not in ('manual_source','duplicate_store','invalid_url'):
+     until=crawl_guard.retry_until(result['site'])
+     if until>time.time():result['retry_after_until']=until
     return result
   finally:
    del local.client,local.fresh_pages,local.guarded_review_urls,local.guard_catalog_store
@@ -640,6 +658,10 @@ def _scan_store(shop,max_products):
  if shop.get('type')=='Ruční zdroj':
   reason='Pouze Instagram, potvrzeno uživatelem; bez automatického skenu.' if store_adapters.host(url)=='instagram.com' else shop.get('notes') or 'Ruční ověření; bez automatického skenu.'
   result.update(state='manual_source',reason=reason,elapsed_seconds=round(time.monotonic()-started,2))
+  return result
+ if isinstance(shop.get('_retry_after_until'),(float,int)) and shop['_retry_after_until']>time.time():
+  crawl_guard.pause_until(url,shop['_retry_after_until'])
+  result.update(state='unavailable',blocked=True,reason='HTTP 429/503 – čeká se na Retry-After',navigation_backlog=shop.get('_navigation_backlog',[]),detail_backlog=shop.get('_detail_backlog',[]))
   return result
  # Confirmed category seeds; keep all checklist entries and always retain root as fallback.
  entries=ENTRYPOINTS.get(int(shop['id']),[])
@@ -689,19 +711,21 @@ def _scan_store(shop,max_products):
   visited.add(url_key(page))
   resp,err=get_url(page)
   if err:
+   result['navigation_errors']=result.get('navigation_errors',0)+1
    result['blocked']=blocked(err);errors.append(f'{page}: {err}')
    return
   if not same_host(resp.url,url) or crawl_guard.reject_reason(resp.url):
+   result['navigation_errors']=result.get('navigation_errors',0)+1
    errors.append(f'{page}: jiná doména');return
   any_page=True;result['pages_checked']+=1
   if is_category:result['category_pages_checked']+=1
   result['checked_urls'].append(resp.url)
   page_text=resp.text
-  if store_adapters.host(resp.url)=='digihry.sk' and urlparse(resp.url).path in ('','/'):
+  if store_adapters.host(resp.url) in ('digihry.sk','bhakti.cz') and urlparse(resp.url).path in ('','/'):
    raw=getattr(resp,'content',None)
    probe=raw.decode('utf-8',errors='replace') if isinstance(raw,bytes) else page_text
    title=BeautifulSoup(probe,'html.parser',parse_only=SoupStrainer(['title','h1'])).get_text(' ',strip=True)
-   if re.search(r'dočasne mimo prevádzky|pracujeme na obnovení e-shopu',title,re.I):
+   if re.search(r'dočasne mimo prevádzky|pracujeme na obnovení e-shopu|naše stránky se opravují',title,re.I):
     result['maintenance']=True
     return
   local.fresh_pages.remember(page,resp,len(page_text)*4)
@@ -802,6 +826,9 @@ def _scan_store(shop,max_products):
   if reviewed or not any_page or result['blocked'] or result['maintenance']:return
   reviewed=True
   links=[(kind,link) for kind,link in REVIEWED_LINKS.get(int(shop['id']),[]) if kind!='primary_category']
+  # Previously interrupted details get a fresh request, never a cached price.
+  for link in shop.get('_detail_backlog',[])[:60]:
+   if isinstance(link,str) and not crawl_guard.reject_reason(link) and ('product',link) not in links:links.append(('product',link))
   categories_to_visit=[]
   for kind,link in links:
    if not same_host(link,url) or not link.startswith('https://') or crawl_guard.reject_reason(link) or navigation_ignored(link):continue
@@ -868,16 +895,18 @@ def _scan_store(shop,max_products):
  # Carry unresolved *public same-store* navigation from the last successful run
  # into a separate small budget. Refresh today's seeds first, never skip them.
  carried=0
- if any_page and not result['blocked'] and not result['maintenance']:
+ previous_keys=set()
+ if not result['maintenance']:
   for item in shop.get('_navigation_backlog',[])[:NAV_BACKLOG_LIMIT]:
    if not isinstance(item,dict) or not isinstance(item.get('url'),str):continue
    link=item['url'];rank=item.get('rank',3)
    if not isinstance(rank,int) or not 0<=rank<=4:continue
+   if crawl_guard.reject_reason(link) or not same_host(link,url):continue
+   previous_keys.add(url_key(link))
    enqueue(link,rank)
-   if carried<NAV_CARRY_LIMIT and link in categories and not is_product_nav(link,rank) and navigation_bucket(link,rank)!='facet':
+   if any_page and not result['blocked'] and carried<NAV_CARRY_LIMIT and link in categories and not is_product_nav(link,rank) and navigation_bucket(link,rank)!='facet':
     categories.pop(link);carried+=1;inspect_page(link,is_category=True)
     if not max_products:drain_details(8)
-    if result['blocked']:break
  result['navigation_carried']=carried
  while categories and not result['blocked'] and not result['maintenance']:
   prefer_category=used['page']>=4*(used['category']+1)
@@ -899,7 +928,7 @@ def _scan_store(shop,max_products):
   if url_key(u) in visited:continue
   if is_product_nav(u,r):result['navigation_product_skips']+=1;continue
   remaining.append((u,r))
- remaining.sort(key=lambda item:(navigation_bucket(*item)=='facet',item[1]))
+ remaining.sort(key=lambda item:(navigation_bucket(*item)=='facet',url_key(item[0]) not in previous_keys,item[1]))
  result['navigation_pending']=len(remaining)
  result['navigation_budget_used']=dict(used)
  result['navigation_backlog']=[dict(url=u,rank=r) for u,r in remaining[:NAV_BACKLOG_LIMIT]]
@@ -908,11 +937,18 @@ def _scan_store(shop,max_products):
  if not feed_done:discover_feed()
  result['candidates']=len(found)
  drain_details()
+ result['detail_backlog']=[u for u,n in found if url_key(u) not in attempted][:60]
+ if result['blocked']:
+  for u in [x['url'] for x in result['detail_log'] if blocked(x['reason'])]+[v for v in shop.get('_detail_backlog',[]) if isinstance(v,str) and not crawl_guard.reject_reason(v) and url_key(v) not in attempted]:
+   if isinstance(u,str) and not crawl_guard.reject_reason(u) and same_host(u,url) and u not in result['detail_backlog'] and len(result['detail_backlog'])<60:result['detail_backlog'].append(u)
  result['parser_counts']=dict(Counter(p['source'] for p in result['offers']))
  result['reused_product_pages']=local.fresh_pages.hits
  result['retries']=local.retries
  result['page_errors']=errors[:6]
  result['candidates_skipped']=len(found)-result['products_checked']
+ if result.get('maintenance'):
+  result['navigation_backlog']=shop.get('_navigation_backlog',[])
+  result['detail_backlog']=shop.get('_detail_backlog',[])
  if not any_page:
   result.update(state='unavailable',reason='; '.join(errors[:2]) or 'Nedostupná stránka')
  elif result['offers']:
@@ -964,7 +1000,7 @@ def event_counts(events):
 
 
 def historical_offer_valid(o):
- return bool(category(o.get('title',''))==o.get('category') and o.get('category') and not accessory_or_single(o['title']) and not foreign_title(o['title']) and not crawl_guard.reject_reason(o.get('url')) and not foreign_url(o['url']))
+ return bool(category(o.get('title',''))==o.get('category') and o.get('category') and not accessory_or_single(o['title']) and not o.get('gtin_conflict') and o.get('language_evidence')!='jiný jazyk nebo rozpor' and not foreign_title(o['title']) and not crawl_guard.reject_reason(o.get('url')) and not foreign_url(o['url']))
 
 def load_recovery(root):
  try:
@@ -988,11 +1024,11 @@ const counts=r.counts||{},prev=r.previous_counts||{};el('comparison').textConten
 const metrics=[
 ['pages_loaded','Obchody s načtenou stránkou','Alespoň jedna načtená stránka.'],['verified_offers','Potvrzené produkty','Cena, sklad nebo předprodej a explicitní EN.'],['eligible','Nabídky v limitu','Splňují současné filtry; prémiovky se oceňují zvlášť.'],['premium_to_review','Prémiovky k ocenění','Potvrzené EN, cena a dostupnost; hodnotu obsahu je nutné ověřit.'],['manual_candidates','Kandidáti k ověření','Dostupné v cenovém limitu; ověř jazyk nebo stav varianty.'],['market_changes','Změny nabídek','Nové nálezy, zlevnění nebo restocky podle historie.'],['detail_coverage_pct','Pokrytí nalezených detailů','Pokusy o detail / objevené URL, nikoli celý katalog.'],['missing_fx','Bez kurzu EUR','Detail odmítnut, chybí doložený kurz.'],['stale_offers','Historické neověřené nabídky','Poslední známé nabídky mimo aktuální výsledky.'],['unavailable_stores','Nepřístupné skeneru','Nepodařilo se načíst ani jednu stránku; neznamená ukončený provoz obchodu.'],
 ['candidates_total','Nalezené odkazy','Kandidáti, včetně možných nerelevantních odkazů.'],['detail_checks','Pokusy o detail','Všechny pokusy včetně chyb.'],['parsed','Rozpoznané nabídky','Získané produktové záznamy, včetně nedostupných.'],['candidates_skipped','Bez pokusu o detail','Zjištěné kandidáty bez pokusu o načtení.'],['stores_queue_done','Obchody s dokončenou frontou','Pokus o všechny nalezené detaily; katalog může být neúplný.'],['discovery_limited','Neprošlá navigace / limit feedu','Zbývající navigační odkazy nebo dosažený limit feedu.'],
-['blocked_stores','Zastavené obchody','Při zjištěné blokaci HTML, CAPTCHA nebo HTTP 429.'],['feed_blocked_stores','Blokované feedy','API či sitemap omezeny; HTML mohlo být dostupné.'],['missing_url','Chybějící URL','Nedohledané adresy obchodů.'],['retries','Opakované požadavky','Dodatečné pokusy po přechodných chybách.'],['stores_count','Obchody v databázi','Položky checklistu včetně explicitně označených duplicit.'],['automatic_stores','Automaticky sledované zdroje','Bez duplicit a ručních zdrojů.'],['stores_with_prices','Obchody s cenou','Alespoň jeden produkt s ověřenou cenou CZK.'],['stores_with_verified','Obchody s potvrzeným EN','Alespoň jeden produkt s cenou, dostupností a explicitním EN.'],['manual_sources','Ruční zdroje','Ruční či pozastavené zdroje, nepočítají se jako nedostupné.'],['pages_total','Načtené stránky celkem','Vstupní a katalogové stránky bez detailů.'],['category_pages','Katalogové podstránky','Úspěšně načtená navigace a stránkování.'],['fully_audited','Kompletně prověřené katalogy','Úplnost aktuálně nelze prokázat.'],['unverified_stores','Obchody bez záznamů','Nebyl získán produktový záznam.']];
+['blocked_stores','Zastavené obchody','Při zjištěné blokaci HTML, CAPTCHA nebo HTTP 429.'],['feed_blocked_stores','Blokované feedy','API či sitemap omezeny; HTML mohlo být dostupné.'],['missing_url','Chybějící URL','Nedohledané adresy obchodů.'],['retries','Opakované požadavky','Dodatečné pokusy po přechodných chybách.'],['stores_count','Obchody v databázi','Položky checklistu včetně explicitně označených duplicit.'],['automatic_stores','Automaticky sledované zdroje','Bez duplicit a ručních zdrojů.'],['stores_with_prices','Obchody s cenou','Alespoň jeden produkt s ověřenou cenou CZK.'],['stores_with_verified','Obchody s potvrzeným EN','Alespoň jeden produkt s cenou, dostupností a explicitním EN.'],['manual_sources','Ruční zdroje','Ruční či pozastavené zdroje, nepočítají se jako nedostupné.'],['pages_total','Načtené stránky celkem','Vstupní a katalogové stránky bez detailů.'],['category_pages','Katalogové podstránky','Úspěšně načtená navigace a stránkování.'],['completed_navigation','Dokončená navigace','Obchody s nabídkou a zkontrolovanou kategorií bez zbývající navigace, chyb přístupu či limitů. Úplnost sortimentu nelze doložit.'],['unique_gtins','Unikátní GTIN','Ověřený kontrolní součet EAN/UPC u běžných produktů.'],['gtin_conflicts','Nabídky s rozporem GTIN','Odlišná kategorie nebo rozpor jazyka u stejného kódu. Bez upozornění.'],['unverified_stores','Obchody bez záznamů','Nebyl získán produktový záznam.']];
 const lowerBetter=new Set(['candidates_skipped','discovery_limited','blocked_stores','feed_blocked_stores','missing_url','retries','unverified_stores','missing_fx','unavailable_stores']);const neutralMetrics=new Set(['parsed','pages_total','category_pages','candidates_total','detail_checks','market_changes','discovery_limited','discounts','restocks','stores_count','stale_offers','automatic_stores','manual_sources']);
 const fmt=n=>n==null?'—':Number(n).toLocaleString('cs-CZ',{maximumFractionDigits:2});const price=o=>fmt(o.price)+' Kč'+(o.native_currency==='EUR'?' (originál '+fmt(o.native_price)+' EUR)':'');
 const link=o=>'<a href="'+safe(o.url)+'" target="_blank" rel="noopener noreferrer">'+safe(o.title)+'</a>';
-function delta(k,v){if(r.version==='3.13'&&typeof prev.manual_sources==='number'&&prev.manual_sources!==counts.manual_sources&&['automatic_stores','manual_sources','unavailable_stores','unverified_stores'].includes(k))return '<div class="delta muted">změna rozsahu</div>';if(v==null)return '<div class="delta muted">—</div>';if(k==='discovery_limited'&&r.version==='3.8'&&!('navigation_pending_total' in prev))return '<div class="delta muted">nová metodika</div>';if(k==='blocked_stores'&&r.version==='3.7'&&!('feed_blocked_stores' in prev))return '<div class="delta muted">nová metodika</div>';if(r.version==='3.10'&&!('manual_sources' in prev)&&['unavailable_stores','unverified_stores','verified_offers','manual_candidates'].includes(k))return '<div class="delta muted">nová metodika</div>';if(typeof prev[k]!=='number')return '<div class="delta muted">—</div>';const d=v-prev[k],sign=d>0?'+':'';let cls=d===0||neutralMetrics.has(k)?'muted':lowerBetter.has(k)?(d<0?'yes':'no'):(d>0?'yes':'no');return '<div class="delta '+cls+'">'+(d>0?'▲ ':d<0?'▼ ':'')+sign+fmt(d)+(k==='detail_coverage_pct'?' p. b.':prev[k]!==0?' ('+sign+fmt(100*d/prev[k])+' %)':'')+'</div>'}
+function delta(k,v){if(r.previous_version==='3.13'&&['verified_offers','eligible','manual_candidates','stores_with_verified'].includes(k))return '<div class="muted">nová kontrola jazyka</div>';if(r.version==='3.14'&&typeof prev.manual_sources==='number'&&prev.manual_sources!==counts.manual_sources&&['automatic_stores','manual_sources','unavailable_stores','unverified_stores'].includes(k))return '<div class="delta muted">změna rozsahu</div>';if(v==null)return '<div class="delta muted">—</div>';if(k==='discovery_limited'&&r.version==='3.8'&&!('navigation_pending_total' in prev))return '<div class="delta muted">nová metodika</div>';if(k==='blocked_stores'&&r.version==='3.7'&&!('feed_blocked_stores' in prev))return '<div class="delta muted">nová metodika</div>';if(r.version==='3.10'&&!('manual_sources' in prev)&&['unavailable_stores','unverified_stores','verified_offers','manual_candidates'].includes(k))return '<div class="delta muted">nová metodika</div>';if(typeof prev[k]!=='number')return '<div class="delta muted">—</div>';const d=v-prev[k],sign=d>0?'+':'';let cls=d===0||neutralMetrics.has(k)?'muted':lowerBetter.has(k)?(d<0?'yes':'no'):(d>0?'yes':'no');return '<div class="delta '+cls+'">'+(d>0?'▲ ':d<0?'▼ ':'')+sign+fmt(d)+(k==='detail_coverage_pct'?' p. b.':prev[k]!==0?' ('+sign+fmt(100*d/prev[k])+' %)':'')+'</div>'}
 el('stats').innerHTML=metrics.map(([k,n,tip])=>{const v=k==='stores_count'?shops.length:(counts[k]??null);return '<div class="stat" title="'+safe(tip)+'"><div class="muted">'+safe(n)+'</div><div class="number">'+fmt(v)+(k==='detail_coverage_pct'&&v!=null?' %':'')+'</div>'+delta(k,v)+'</div>'}).join('');
 
 const health=r.scan_health||{};
@@ -1046,9 +1082,9 @@ const manual=offers.filter(o=>o.stock_verified&&o.price&&o.price<=o.threshold&&(
 const localOnly=offers.filter(o=>o.availability==='pouze na prodejnách'&&o.price).sort((a,b)=>a.price-b.price);
 el('branch-panel').hidden=!localOnly.length;
 el('branches').innerHTML=localOnly.map(o=>'<tr><td>'+link(o)+'</td><td>'+safe(o.store)+'</td><td>'+safe(price(o))+'</td><td class="warning">'+safe(o.branch_status||'sklad na pobočce neověřen')+'</td><td>'+safe(o.language_evidence)+'</td></tr>').join('');
-const channelItems=offers.filter(o=>o.review_channel&&o.price).sort((a,b)=>a.price-b.price);
+const channelItems=offers.filter(o=>o.review_channel&&o.price).sort((a,b)=>a.review_channel.localeCompare(b.review_channel,'cs')||a.price-b.price);
 el('review-channel').hidden=!channelItems.length;
-el('channel-items').innerHTML=channelItems.map(o=>'<tr><td>'+link(o)+(o.gtin?'<br>EAN '+safe(o.gtin):'')+'</td><td>'+safe(o.store)+' · '+safe(o.seller||o.review_channel)+'</td><td>'+safe(price(o))+'</td><td>'+safe(o.availability)+'</td><td>'+safe(o.language_evidence)+'</td></tr>').join('');
+el('channel-items').innerHTML=channelItems.map(o=>'<tr><td>'+link(o)+(o.gtin?'<br>GTIN '+safe(o.gtin):'')+'</td><td>'+safe(o.store)+' · '+safe(o.review_channel)+(o.seller?' · '+safe(o.seller):'')+'</td><td>'+safe(price(o))+'</td><td>'+safe(o.availability)+'</td><td>'+safe(o.language_evidence)+'</td></tr>').join('');
 const marketplace=offers.filter(o=>Number.isFinite(o.marketplace_min_price)).sort((a,b)=>a.marketplace_min_price-b.marketplace_min_price);
 el('marketplace-panel').hidden=!marketplace.length;
 el('marketplace').innerHTML=marketplace.map(o=>'<tr><td>'+link(o)+'</td><td>'+safe(o.store)+'</td><td>od '+fmt(o.marketplace_min_price)+' Kč</td><td>'+fmt(o.marketplace_offer_count)+'</td></tr>').join('');
@@ -1056,7 +1092,7 @@ const manualSources=shops.filter(s=>s.state==='manual_source');
 el('manual-source-panel').hidden=!manualSources.length;
 el('manual-sources').innerHTML=manualSources.map(s=>'<div style="padding:8px 0">'+link({url:s.site,title:s.store})+' · '+safe(s.reason)+'</div>').join('');
 const empty=(n,msg)=>'<tr><td colspan="'+n+'" class="muted">'+safe(msg)+'</td></tr>';
-el('manual').innerHTML=manual.map(o=>'<tr><td>'+link(o)+'<br><small>'+safe(o.category)+'</small></td><td>'+safe(o.store)+'</td><td>'+safe(price(o))+'</td><td>'+fmt(o.threshold)+' Kč</td><td class="warning">'+safe(o.condition_review?'ověřit stav varianty • '+o.language_evidence:o.language_evidence)+' • '+safe(o.availability)+'</td></tr>').join('')||empty(5,'Žádní kandidáti.');
+el('manual').innerHTML=manual.map(o=>'<tr><td>'+link(o)+(o.gtin?'<br><small>GTIN '+safe(o.gtin)+' · obchodů '+safe(o.gtin_stores||1)+(o.gtin_conflict?' · rozpor':'')+'</small>':'')+'<br><small>'+safe(o.category)+'</small></td><td>'+safe(o.store)+'</td><td>'+safe(price(o))+'</td><td>'+fmt(o.threshold)+' Kč</td><td class="warning">'+safe(o.condition_review?'ověřit stav varianty • '+o.language_evidence:o.language_evidence)+' • '+safe(o.availability)+'</td></tr>').join('')||empty(5,'Žádní kandidáti.');
 const variants=shops.flatMap(s=>(s.detail_log||[]).filter(x=>['varianty produktu','více variant / souhrnná cena'].includes(x.reason)).map(x=>({...x,store:s.store})));
 el('variant-summary').textContent='Nejednoznačné varianty ('+variants.length+')';
 el('variants').innerHTML=variants.map(x=>'<div style="overflow-wrap:anywhere;padding:4px 0">'+safe(x.store)+' · '+link({url:x.url,title:x.url})+'</div>').join('');
@@ -1124,6 +1160,8 @@ def main():
    old=backlog.get(int(shop['id']),{})
    if old.get('site') and same_host(old['site'],shop['url'] or KNOWN_URLS.get(shop['name'],'')):
     shop['_navigation_backlog']=old.get('navigation_backlog',[])
+    shop['_retry_after_until']=old.get('retry_after_until')
+    shop['_detail_backlog']=old.get('detail_backlog',[])
  out=[]
  ceiling=max(1,min(8,args.max_workers))
  limit=ceiling;changes=[limit];pending=iter(stores);futures={};window=[]
@@ -1149,7 +1187,13 @@ def main():
  out.sort(key=lambda s:s['id'])
  scan_duration=round(time.monotonic()-scan_started,1)
  offers=[x for s in out for x in s['offers']]
- counts={'pages_loaded':sum(s['state'] in ('no_products_discovered','partial_products','products_unverified') for s in out),'fully_audited':0,'verified_offers':sum(bool(o['stock_verified'] and o['english_verified'] and o['price'] and not o.get('condition_review')) for o in offers),'eligible':sum(bool(o['eligible']) for o in offers),'unverified_stores':sum(s['state'] not in ('partial_products','duplicate_store','manual_source') for s in out), 'duplicate_stores':sum(s['state']=='duplicate_store' for s in out),'missing_url':sum(s['state']=='missing_url' for s in out),'states':dict(Counter(s['state'] for s in out)), 'category_pages':sum(s.get('category_pages_checked',0) for s in out),'pages_total':sum(s.get('pages_checked',0) for s in out), 'feed_candidates':sum(s.get('feed_candidates',0) for s in out), 'discovery_requests':sum(s.get('discovery_requests',0) for s in out), 'platforms':dict(Counter(s.get('platform','unknown') for s in out)),
+ codes=product_checks.group_identifiers(offers)
+ for s in out:
+  for o in s['offers']:
+   if o.get('gtin_conflict'):
+    for row in s.get('detail_log',[]):
+     if row['url']==o['url']:row['reason']=outcome(o)
+ counts={'pages_loaded':sum(s['state'] in ('no_products_discovered','partial_products','products_unverified') for s in out),'completed_navigation':sum(product_checks.queue_complete(s) for s in out),'unique_gtins':codes,'gtin_conflicts':sum(bool(o.get('gtin_conflict')) for o in offers),'verified_offers':sum(bool(o['stock_verified'] and o['english_verified'] and o['price'] and not o.get('condition_review')) for o in offers),'eligible':sum(bool(o['eligible']) for o in offers),'unverified_stores':sum(s['state'] not in ('partial_products','duplicate_store','manual_source') for s in out), 'duplicate_stores':sum(s['state']=='duplicate_store' for s in out),'missing_url':sum(s['state']=='missing_url' for s in out),'states':dict(Counter(s['state'] for s in out)), 'category_pages':sum(s.get('category_pages_checked',0) for s in out),'pages_total':sum(s.get('pages_checked',0) for s in out), 'feed_candidates':sum(s.get('feed_candidates',0) for s in out), 'discovery_requests':sum(s.get('discovery_requests',0) for s in out), 'platforms':dict(Counter(s.get('platform','unknown') for s in out)),
          'scan_duration_seconds':scan_duration,
          'detail_checks':sum(s.get('products_checked',0) for s in out),
          'stores_with_candidates':sum(s.get('candidates',0)>0 for s in out),
@@ -1178,7 +1222,7 @@ def main():
   previous_counts['detail_coverage_pct']=round(100*previous_counts['detail_checks']/previous_counts['candidates_total'],2)
  if 'outcomes' in previous_counts:previous_counts['missing_fx']=previous_counts['outcomes'].get('chybí kurz EUR',0)
  if 'states' in previous_counts:previous_counts['unavailable_stores']=previous_counts['states'].get('unavailable',0)
- report={'version':'3.13','fx_eur':FX,'previous_counts':previous_counts,'previous_generated_at':previous.get('generated_at'),'detail_limit':args.max_products,'generated_at':dt.datetime.now(dt.timezone.utc).isoformat(),'stores':out,'offers':offers,'counts':counts,'sample_only':bool(args.limit_stores),'methodology':'Best-effort: veřejný Shopify katalog, WooCommerce Store API, sitemap, kategoriové stránky a auditované vstupní URL a primární katalogy; Počet pokusů o detail se vztahuje pouze k objeveným URL. Navigace a feedy mají ochranné limity. Detaily se ověřují průběžně mezi navigačními kroky. Ruční zdroje a duplicity jsou oddělené. Objevená URL není dostupná nabídka. 0 plně auditovaných katalogů.'}
+ report={'version':'3.14','previous_version':previous.get('version'),'fx_eur':FX,'previous_counts':previous_counts,'previous_generated_at':previous.get('generated_at'),'detail_limit':args.max_products,'generated_at':dt.datetime.now(dt.timezone.utc).isoformat(),'stores':out,'offers':offers,'counts':counts,'sample_only':bool(args.limit_stores),'methodology':'Best-effort: veřejný Shopify katalog, WooCommerce Store API, sitemap, kategoriové stránky a auditované vstupní URL a primární katalogy; Počet pokusů o detail se vztahuje pouze k objeveným URL. Navigace a feedy mají ochranné limity. Detaily se ověřují průběžně mezi navigačními kroky. Ruční zdroje a duplicity jsou oddělené. Objevená URL není dostupná nabídka. 0 plně auditovaných katalogů.'}
  recovery=load_recovery(ROOT)
  report['scan_health']=reliability.scan_health(previous,report,recovery)
  report['last_known_offers'],stale=reliability.retain(previous,report,recovery,historical_offer_valid)

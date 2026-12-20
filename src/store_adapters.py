@@ -230,7 +230,7 @@ def valid_candidate_path(url):
     if h=='mironet.cz':return bool(re.search(r'(?:\+|%2[Bb])dp\d+$',p))
     if h=='krakencards.eu':return bool(re.fullmatch(r'/(?:[a-z]{2}/)?products/sku_[^/]+',p))
     if h=='allegro.cz':return bool(allegro_id(url))
-    if h=='manavault.cz':return bool(re.fullmatch(r'/produkt/\d+-[^/]+',p))
+    if h=='manavault.cz':return bool(re.fullmatch(r'/produkt/-?\d+-[^/]+',p))
     if h=='luxor.cz':return bool(re.fullmatch(r'/v/\d+/[^/]+',p))
     if h=='cernyrytir.cz':return bool(re.fullmatch(r'/merch/detail/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',p,re.I))
     if h=='colectio.com':return bool(re.fullmatch(r'/cz/database/pokemon/\d+',p))

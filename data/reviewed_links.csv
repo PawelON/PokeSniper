@@ -23,7 +23,7 @@ id,kind,url,evidence
 67,product,https://www.konzoliste.cz/zbozi/pokemon-tcg--me02-5-ascended-heroes-elite-trainer-box/,HTTP 200; robots allowed; 2026-12-20
 67,product,https://www.konzoliste.cz/zbozi/pokemon-tcg--me06-delta-reign-booster-bundle--6-boosteru-/,HTTP 200; robots allowed; 2026-12-20
 76,primary_category,https://manavault.cz/sealed/pokemon,HTTP 200; robots allowed; 2026-12-20
-78,category,https://www.megaknihy.cz/19100-booster-boxy,HTTP 200; robots allowed; 2026-12-20
+78,primary_category,https://www.megaknihy.cz/19100-booster-boxy,HTTP 200; robots allowed; 2026-12-20
 78,product,https://www.megaknihy.cz/booster-boxy/26676669-pokemon-tcg-mega-evolution-pitch-black-booster-bundle.html,HTTP 200; robots allowed; 2026-12-20
 78,product,https://www.megaknihy.cz/nezarazeno/26467412-pokemon-tcg-mega-evolution-2-5-ascended-heroes-booster-bundle.html,HTTP 200; robots allowed; 2026-12-20
 88,product,https://www.nejbaby.cz/p/pokemon-tcg-30th-celebration-booster-bundle/,HTTP 200; robots allowed; 2026-12-20
@@ -81,3 +81,14 @@ id,kind,url,evidence
 72,product,https://www.lidl.cz/p/pokemon-tcg-30th-celebration-poster/p100418298,HTTP 200; robots allowed; 2026-12-20
 96,product,https://onderhaus.cz/product?id=22,HTTP 200; robots allowed; 2026-12-20
 109,primary_category,https://www.pokehall.cz/Market,HTTP 200; robots allowed; 2026-12-20
+76,primary_category,https://manavault.cz/sealed?game=pokemon&avail=stock,HTTP 200; 2026-12-20
+76,product,https://manavault.cz/produkt/894475-mega-forces-tins-mega-zeraora-ex-tin,HTTP 200; 2026-12-20
+76,product,https://manavault.cz/produkt/-1000000299-30th-celebration-mini-tin-nahodny-motiv,HTTP 200; 2026-12-20
+76,product,https://manavault.cz/produkt/885547-pitch-black-booster,HTTP 200; 2026-12-20
+160,product,https://www.toysshop.cz/pokemon-company-pokemon-tcg-mega-forces-tin/,HTTP 200; 2026-12-20
+160,product,https://www.toysshop.cz/pokemon-company-pokemon-tcg-me05-pitch-black-booster/,HTTP 200; 2026-12-20
+155,product,https://www.tcgkarty.cz/pokemon-tcg-30th-celebration-elite-trainer-box-etb,HTTP 200; 2026-12-20
+18,primary_category,https://www.cardhaven.cz/booster-boxy/,HTTP 200; 2026-12-20
+18,primary_category,https://www.cardhaven.cz/elite-trainer-boxy/,HTTP 200; 2026-12-20
+114,category,https://www.pokemarket.cz/boosterpacky/,HTTP 200; 2026-12-20
+101,product,https://pikastore.cz/products/pokemon-tcg-30th-celebration-ditto-premium-collection,HTTP 200; 2026-12-20
