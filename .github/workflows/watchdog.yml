@@ -19,16 +19,16 @@ jobs:
   check-health:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Check published report freshness
         id: freshness
         run: python src/schedule_guard.py
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v8
         env:
           FRESH: ${{ steps.freshness.outputs.fresh }}
           DUE: ${{ steps.freshness.outputs.due }}
