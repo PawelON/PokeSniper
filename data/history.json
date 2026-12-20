@@ -319,5 +319,31 @@
       "https://www.realmerch.store/pokemon-tcg--me06---delta-reign---elite-trainer-box/",
       "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/"
     ]
+  },
+  {
+    "timestamp": "2026-12-20T16:08:31.812802+00:00",
+    "pages_loaded": 151,
+    "verified_offers": 321,
+    "eligible": 4,
+    "premium_to_review": 26,
+    "detail_checks": 5261,
+    "candidates_total": 5283,
+    "scan_duration_seconds": 1188.6,
+    "discovery_limited": 95,
+    "market_changes": 0,
+    "stale_offers": 2,
+    "unavailable_stores": 13,
+    "automatic_stores": 164,
+    "stores_with_prices": 139,
+    "stores_with_verified": 43,
+    "manual_sources": 7,
+    "detail_coverage_pct": 99.58,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.alola.cz/pokemon-tcg--mega-evolution-delta-reign-elite-trainer-box/",
+      "https://www.chaotit.cz/pokemon-tcg-delta-reign---elite-trainer-box/",
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/"
+    ]
   }
 ]
