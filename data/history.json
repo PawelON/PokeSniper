@@ -204,5 +204,40 @@
     "eligible_urls": [
       "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box"
     ]
+  },
+  {
+    "timestamp": "2026-12-20T09:35:08.202939+00:00",
+    "pages_loaded": 154,
+    "verified_offers": 376,
+    "eligible": 17,
+    "premium_to_review": 26,
+    "detail_checks": 5474,
+    "candidates_total": 5779,
+    "scan_duration_seconds": 1069.6,
+    "discovery_limited": 105,
+    "market_changes": 0,
+    "stale_offers": 0,
+    "unavailable_stores": 17,
+    "detail_coverage_pct": 94.72,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.alola.cz/pokemon-tcg--mega-evolution-delta-reign-elite-trainer-box/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-sword-v-booster-box-korejsky--2/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-single-strike-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-infinity-zone-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-scarlet-violet-wild-force-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-volt-tackle-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-incandescent-arcana-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-battle-region-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-sword-shield-rapid-strike-booster-box-korejsky-/",
+      "https://www.cardempire.sk/pokemon-tcg-nihil-zero-booster-box-korejsky-/",
+      "https://www.chytjevsechny-poke.cz/pokemon-tcg--flowing-fists-etb/",
+      "https://www.chytjevsechny-poke.cz/pokemon-tcg--ninja-spinner---booster-box/",
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.mysidoupe.eu/pokemon-tcg--me06-delta-reign-elite-trainer-box/",
+      "https://www.pokestar.sk/pokemon-tcg-scarlet-violet-super-electric-breaker-booster-box-korejsky-/",
+      "https://www.realmerch.store/pokemon-tcg--me06---delta-reign---elite-trainer-box/",
+      "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/"
+    ]
   }
 ]
