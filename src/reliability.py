@@ -31,7 +31,7 @@ def identity(store,url):
 
 
 def qualified(o):
-    return bool((o.get('eligible') or o.get('value_review_needed')) and o.get('english_verified') and o.get('stock_verified') and (o.get('price') or 0)>0 and o.get('availability') in ('skladem','předprodej'))
+    return bool((o.get('eligible') or o.get('value_review_needed')) and not o.get('condition_review') and o.get('english_verified') and o.get('stock_verified') and (o.get('price') or 0)>0 and o.get('availability') in ('skladem','předprodej'))
 
 
 def snapshot(o,ts):
@@ -60,8 +60,8 @@ def _apply(records,report,valid):
         k=identity(o.get('store'),o['url'])
         if qualified(o) and valid(o):
             records[k]=snapshot(o,ts)
-        elif (not valid(o) or o.get('availability')=='vyprodáno'
-              or o.get('language_evidence')=='jiný jazyk nebo rozpor'
+        elif (not valid(o) or o.get('availability') in ('vyprodáno','pouze na prodejnách')
+              or o.get('language_evidence')=='jiný jazyk nebo rozpor' or o.get('condition_review')
               or (o.get('price') and o.get('threshold') and o['price']>o['threshold'])
               or (o.get('price') and o.get('stock_verified') and o.get('english_verified'))):
             records.pop(k,None)
@@ -93,7 +93,7 @@ def retain(previous,report,recovery,valid):
     for o in records.values():
         last=_time(o['last_seen'])
         if not last or not dt.timedelta(0)<=now-last<=dt.timedelta(days=MAX_STALE_DAYS):continue
-        if o['store'] not in shops:continue
+        if o['store'] not in shops or shops[o['store']].get('state') in ('manual_source','duplicate_store'):continue
         # Always recompute stale/current from the original observed timestamp.
         r=dict(o)
         r['stale']=o['last_seen']!=report['generated_at']
@@ -108,7 +108,7 @@ def retain(previous,report,recovery,valid):
 
 def scan_health(previous,report,recovery):
     counts=report.get('counts',{})
-    known=max(0,len(report.get('stores',[]))-counts.get('missing_url',0)-counts.get('duplicate_stores',0))
+    known=max(0,len(report.get('stores',[]))-counts.get('missing_url',0)-counts.get('duplicate_stores',0)-counts.get('manual_sources',0))
     loaded=counts.get('pages_loaded',0)
     blocked=counts.get('blocked_stores',0)
     reference=max(loaded,previous.get('counts',{}).get('pages_loaded',0),

@@ -78,7 +78,8 @@ class MarketTests(unittest.TestCase):
             f=dict(candidates=[],errors=['API HTTP 429' if rate else 'API HTTP 403'],requests=1,sources=[],blocked=True,rate_limited=rate)
             with patch.object(scan,'get_url',return_value=(SimpleNamespace(url=base,text=page),None)),patch.object(cs,'discover',return_value=f),patch.object(scan,'product_detail',return_value=(None,'test')):
                 r=scan.scan_store(dict(id=999,name='Shop',url=base),0)
-            self.assertEqual(r['products_checked'],0 if rate else 1)
+            # Today’s HTML candidates are checked before feed discovery; no requests after HTTP 429.
+            self.assertEqual(r['products_checked'],1)
             self.assertTrue(r['feed_blocked'])
             self.assertEqual(r['blocked'],rate)
 
@@ -122,7 +123,7 @@ class MarketTests(unittest.TestCase):
 
     def test_dashboard_new_panels(self):
         page=scan.dashboard(report(19,[]),[])
-        for marker in ('Kandidáti bez potvrzené EN','Historie cen','Co se změnilo','previous_counts','variant-summary'):
+        for marker in ('Kandidáti k ručnímu ověření','Historie cen','Co se změnilo','previous_counts','variant-summary'):
             self.assertIn(marker,page)
 
     def test_collection_navigation_not_product(self):

@@ -15,11 +15,12 @@ def one(root,selector):
 
 def stock_word(value):
     s=' '.join(value.lower().split()).strip(' .')
-    if re.fullmatch(r'(?:produkt\s+)?(?:není\s+skladem|nie\s+je\s+skladom)|vyprodáno|vypredané|(?:dočasně\s+|dočasne\s+)?nedostupn[éý]|na eshopu nemáme dostupné',s):
+    if s in ('poslední kus skladem','posledný kus skladom'):return 'instock'
+    if re.fullmatch(r'(?:produkt\s+)?(?:není\s+skladem|nie\s+je\s+skladom)|vyprodáno|vypredané|(?:dočasně\s+|dočasne\s+|momentálně\s+|momentálne\s+)?nedostupn[éý]|na eshopu nemáme dostupné',s):
         return 'outofstock'
-    if re.fullmatch(r'(?:skladem|skladom)\s*[:–-]?\s*(?:\(?\s*0\s*(?:ks|kusů|kusov)?\s*\)?)',s):
+    if re.fullmatch(r'(?:skladem|skladom)\s*[:–-]?\s*(?:\(?\s*0\s*(?:ks|kusů|kusy|kusov)?\s*\)?)',s):
         return 'outofstock'
-    if re.fullmatch(r'(?:skladem|skladom)(?:\s*[:–-]?\s*\(?\s*>?\s*[1-9]\d*\+?\s*(?:ks|kusů|kusov)?\s*\)?)?',s):
+    if re.fullmatch(r'(?:skladem|skladom)(?:\s*[:–-]?\s*\(?\s*>?\s*[1-9]\d*\+?\s*(?:ks|kusů|kusy|kusov)?\s*\)?)?',s):
         return 'instock'
     return None
 
@@ -40,6 +41,39 @@ def result(root,title,price,stocks,fields,name):
 
 def identify(soup,url):
     h=host(url); path=urlsplit(url).path
+    if h=='dazzle.sk' and soup.select_one('body[class*="product-product-"]'):
+        root=one(soup,'[itemtype="http://data-vocabulary.org/Offer"]')
+        if not root:return None
+        stocks=[]
+        desc=one(root,'.description')
+        for label in desc.select('.label') if desc else []:
+            if txt(label).rstrip(':').casefold()!='dostupnosť':continue
+            val=label.find_next_sibling()
+            if val and val.name=='span' and 'label' not in val.get('class',[]):
+                value=txt(val)
+                if re.fullmatch(r'\d+',value):stocks.append('instock' if int(value)>0 else 'outofstock')
+                else:stocks.append(stock_word(value))
+        return result(root,txt(one(root,'.product-name')),txt(one(root,'.price-new #price-old')),stocks,[],'Dazzle')
+    if h in ('bambule.cz','sparkys.cz','sparkys.sk'):
+        root=one(soup,'.rf-ProductDetailLayout-additional:has(h1)')
+        if not root:return None
+        stock=one(root,'.Product-stock')
+        stock_text=txt(stock)
+        # Branch-only inventory is not availability for online purchase.
+        if re.search(r'(?:pouze|jen|iba|len)\s+na\s+(?:prodejnách|predajniach|pobočkách)',stock_text,re.I):
+            stocks=['storeonly']
+        else:stocks=[stock_word(txt(one(stock,'.rf-Stock-count')))]
+        return result(root,txt(one(root,'h1')),txt(one(root,'.Product-priceFinal .rf-Price-content')),stocks,[],'Bambule/Sparkys')
+    if h=='zapdyo.cz' and path.startswith('/produkty/'):
+        title=one(soup,'main h1')
+        root=title.find_parent(class_='wide:sticky') if title else None
+        if not root:return None
+        stocks=[stock_word(txt(n)) for n in root.select('p.text-stock,p.text-error')]
+        fields=[]
+        main=title.find_parent('main')
+        for d in main.select('dt') if main else []:
+            if txt(d).casefold()=='jazyk' and d.find_next_sibling('dd'):fields.append('Jazyk '+txt(d.find_next_sibling('dd')))
+        return result(root,txt(title),txt(one(root,'p.price.text-hero')),stocks,fields,'Zapdyo')
     if h=='vesely-drak.cz' and re.search(r'/produkty/[^/]+/\d+-[^/]+/?$',path):
         root=one(soup,'.detail-header')
         if not root:return None
@@ -117,6 +151,14 @@ def pokemon_detail_evidence(soup,prod,url):
             meta=one(soup,'meta[property="og:title"]')
             title=txt(one(body,'.p-detail-inner h1'))
             if meta and title and re.match(re.escape(title)+r':\s*oficiální Pokémon karty(?:\s*\||$)',meta.get('content',''),re.I):return True
+    if host(url)=='toredo.cz' and body and one(body,'.p-detail-inner h1'):
+        content=one(body,'#description')
+        if content and re.search(r'\bPok[eé]mon TCG Live\b',txt(content),re.I):return True
+    if host(url) in ('dragon-world.store','nakamacards.cz') and soup.select_one('body.single-product') and re.match(r'^/produkt/[^/]+/?$',urlsplit(url).path):
+        crumbs=one(soup,'.woocommerce-breadcrumb') or one(soup,'.wp-block-woocommerce-breadcrumbs')
+        if crumbs and re.search(r'\bPok[eé]mon\b',txt(crumbs),re.I):return True
+        if host(url)=='dragon-world.store' and prod.get('url') and urljoin(url,str(prod['url'])).rstrip('/')==url.rstrip('/'):
+            if re.search(r'\bPok[eé]mon\b',str(prod.get('description','')),re.I):return True
     # Najáda: only product URLs with product-specific breadcrumb evidence.
     if host(url)=='najada.games' and re.match(r'^/(?:en/)?product/',urlsplit(url).path):
         for node in soup.select('script[type="application/ld+json"]'):
@@ -134,3 +176,96 @@ def pokemon_detail_evidence(soup,prod,url):
             start,end=urljoin(url,start),urljoin(url,end)
             if str(first.get('name','')).lower() in ('pokémon','pokemon') and najada_listing(start) and host(end)==host(url) and urlsplit(end).path.rstrip('/')==urlsplit(url).path.rstrip('/'):return True
     return False
+
+
+def listing_hint(soup,url):
+    body=soup.body
+    classes=set(body.get('class',[])) if body else set()
+    return bool(classes & {'is-product-list','type-category','category-page','archive','tax-product_cat'} or any(c.startswith('product-category-') for c in classes))
+
+def scoped_listing(url):
+    h=host(url);p=urlsplit(url).path.lower().rstrip('/')
+    if h=='toredo.cz' and p in ('/edice','/booster-boxy','/elite-trainer-boxy'):
+        # This shop also sells non-Pokémon games; candidate identity checked at detail.
+        return True
+    if h=='dragon-world.store' and p=='/kategorie-produktu/booster-bundle':return True
+    return pokemon_listing(url) or bool(re.search(r'/pokemoni(?:/|$)',p))
+
+def woo_card(a,base):
+    # Positive product-card markup, not an arbitrary category with "ETB" in its title.
+    if host(base) not in ('dragon-world.store','nakamacards.cz'):return False
+    return bool(set(a.get('class',[])) & {'woocommerce-LoopProduct-link','woocommerce-loop-product__link','wc-block-components-product-name','wp-block-post-title'} or a.find(class_='woocommerce-loop-product__title'))
+
+def same_product_path(actual,declared,soup):
+    """Only permit explicit Shopify collection aliases; preserve variant query."""
+    a,b=urlsplit(actual),urlsplit(declared)
+    if host(actual)!=host(declared):return False
+    if a.path.rstrip('/')==b.path.rstrip('/'):return True
+    m=re.fullmatch(r'/collections/[^/]+(/products/[^/]+)/?',a.path)
+    canon=one(soup,'link[rel="canonical"][href]')
+    if not (host(actual)=='kralkaret.cz' and m and m[1]==b.path.rstrip('/') and canon):return False
+    c=urlsplit(urljoin(actual,canon['href']))
+    return host(c.geturl())==host(actual) and c.path.rstrip('/')==b.path.rstrip('/')
+
+def reject_unrelated_schema(soup,url,p):
+    # Konzoliště embeds a Product for store reviews, not item data.
+    if host(url)!='konzoliste.cz' or not soup.select_one('body.type-product.type-detail .p-detail-inner h1'):return False
+    return bool(re.fullmatch(r'KONZOLIŠTĚ\.cz\s*-\s*https://(?:www\.)?konzoliste\.cz/hodnoceni-obchodu/?',str(p.get('name','')),re.I) and not p.get('offers'))
+
+def variant_offer(soup,url):
+    """One deterministic audited condition per detail, never a 'from' price.
+
+    Return None on any ambiguous/multidimensional mapping. The variant label and
+    SKU are stored with the result. Cosmetic condition is not treated as mint.
+    """
+    if host(url) not in ('chaotit.cz','poringcards.eu','poke-garage.cz','pokemall.cz'):return None
+    root=one(soup,'body.type-product.type-detail .p-detail-inner')
+    if not root:return None
+    sel=one(root,'.variant-list select')
+    if not sel or root.select('form.variations_form,variant-selects,variant-radios,select[name="id"]'):return None
+    h=host(url); opts=[o for o in sel.select('option[value]') if o['value'].strip()]
+    if not opts:return None
+    def label(o):
+        return re.split(r'\s+-\s+',txt(o),maxsplit=1)[0].strip()
+    allowed={'chaotit.cz':{'kondice: standardní balení':0,'standardní balení':0},
+             'poringcards.eu':{'žiadne poškodenie':0},
+             'poke-garage.cz':{'top stav':0,'běžný stav':1},
+             'pokemall.cz':{'top stav (sběratelský)':0,'top stav':0}}[h]
+    candidates=[(allowed[label(o).casefold()],o) for o in opts if label(o).casefold() in allowed]
+    if not candidates:return None
+    rank=min(r for r,o in candidates)
+    selected=[o for r,o in candidates if r==rank]
+    if len(selected)!=1:return None
+    o=selected[0]
+    simple=sel.get('name')=='priceId'
+    if simple:
+        idx=o.get('data-index','')
+        code=o.get('data-codeid','')
+        if not (idx.isdigit() and code.isdigit() and o['value']==code):return None
+        cls='choose-variant'; key=idx
+    else:
+        param=sel.get('data-parameter-id','')
+        if not (param.isdigit() and o['value'].isdigit() and re.fullmatch(r'parameterValueId\[\d+\]',sel.get('name','')) and sel['name']==f'parameterValueId[{param}]'):return None
+        cls='parameter-dependent';key=param+'-'+o['value']
+        codes={txt(x) for x in root.select('.p-code .parameter-dependent') if key in x.get('class',[]) and txt(x)}
+        if len(codes)!=1:return None
+        code=next(iter(codes))
+    # Duplicate sticky price/stock elements may be identical; conflicts are rejected.
+    prices={txt(x) for x in root.select('.price-final-holder') if cls in x.get('class',[]) and key in x.get('class',[])}
+    stocks={stock_word(txt(x)) for x in root.select('.availability-label') if x.parent and cls in x.parent.get('class',[]) and key in x.parent.get('class',[])}
+    if len(prices)!=1 or len(stocks)!=1:return None
+    price,currency=current_price(next(iter(prices)))
+    if not price:return None
+    status=next(iter(stocks))
+    if simple:
+        raw=o.get('data-customerprice','')
+        try:
+            number=float(re.sub(r'[^0-9.,]','',price).replace(',','.'))
+            if not raw or abs(float(raw)-number)>0.001:return None
+        except ValueError:return None
+        if o.has_attr('disabled') or o.get('data-disable-button')=='1':
+            if status=='instock':return None
+            # "Ordered" is not in stock, not necessarily conclusively sold out.
+            status=status if status=='outofstock' else None
+    return {'price':price,'currency':currency,'availability':status,'label':label(o),
+            'code':code,'cosmetic_review':rank>0}

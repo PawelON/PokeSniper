@@ -25,6 +25,7 @@ SITEMAP_LIMIT = 20
 MAX_SITEMAP_BYTES = 12_000_000  # bounded XML, including decompressed .gz files
 ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
 ROBOTS_LOCK = threading.Lock()
+ROBOTS_RATE_LIMITED=set()
 LOCAL = threading.local()
 
 @contextmanager
@@ -77,6 +78,8 @@ def robots_allowed(url: str) -> bool:
                 parser.parse(r.text.splitlines())
             else:
                 parser = None
+                if r.status_code==429:
+                    with ROBOTS_LOCK:ROBOTS_RATE_LIMITED.add(origin)
         except (requests.RequestException,crawl_guard.UnsafeURL):
             parser = None
         with ROBOTS_LOCK:
@@ -87,7 +90,13 @@ def robots_allowed(url: str) -> bool:
 
 def get_public(url: str, base: str, errors: list, metric: dict):
     if crawl_guard.reject_reason(url) or not same_host(url, base) or not robots_allowed(url):
-        errors.append(f'{url}: jiná doména / robots.txt / nedostupná pravidla')
+        u=urlparse(url)
+        origin=f'{u.scheme}://{u.netloc}'
+        with ROBOTS_LOCK:rate_limited=origin in ROBOTS_RATE_LIMITED
+        if rate_limited:
+            metric.update(blocked=True,rate_limited=True)
+            errors.append(f'{url}: robots.txt HTTP 429')
+        else:errors.append(f'{url}: jiná doména / robots.txt / nedostupná pravidla')
         return None
     metric['requests'] += 1
     try:
@@ -154,7 +163,13 @@ def discover(base: str, platform: str, max_candidates: int = 20) -> dict:
             # Product APIs explicitly identify SKU URLs even when the item is out of our scope.
             # General XML sitemaps may include categories, so don't assume they're all products.
             if proven_product:product_urls.add(normalized)
-            if not crawl_guard.off_topic(title) and looks_like_product(title + ' ' + urlparse(link).path):
+            # On these observed stores, the actual product titles may omit Pokémon.
+            # Candidate only: detail parser still requires independent Pokémon identity.
+            text=title+' '+urlparse(link).path
+            named_type=PRODUCT.search(re.sub(r'[-_/]+',' ',text))
+            host=(urlparse(origin).hostname or '').removeprefix('www.')
+            audited=host in ('dragon-world.store','nakamacards.cz','toredo.cz')
+            if not crawl_guard.off_topic(title) and (looks_like_product(text) or (audited and named_type and (proven_product or host=='toredo.cz'))):
                 found.setdefault(normalized, title)
 
     if platform == 'shopify':

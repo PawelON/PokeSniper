@@ -62,6 +62,8 @@ def reject_reason(url):
             return 'statický soubor / obrázek'
         if re.search(r':(?:dotaz|hlidat-cenu|hlídat-cenu|moznosti-dopravy|možnosti-dopravy|diskuze)(?:/|$)',path,re.I):
             return 'akční URL (dotaz / hlídání / doprava)'
+        if re.search(r'(?:^|/)(?:altcha|captcha|challenge|verify)(?:/|$)',path,re.I):
+            return 'ověřovací URL / CAPTCHA'
         if ACTION_PATH.search(path):
             return 'akční URL (košík/účet/objednávka)'
         # Split semicolon-delimited parameters too (some servers still parse these).

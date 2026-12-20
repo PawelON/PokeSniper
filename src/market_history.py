@@ -85,7 +85,9 @@ def key(offer):
     # identity when the shop reuses a URL. Never combine observations from different stores.
     u = urlsplit(offer['url'])
     url = urlunsplit((u.scheme.lower(), u.netloc.lower(), u.path.rstrip('/') or '/', u.query, ''))
-    raw = json.dumps([offer['store'], url, re.sub(r'\s+', ' ', offer['title']).strip().casefold(), offer['category']], ensure_ascii=False)
+    identity=[offer['store'], url, re.sub(r'\s+', ' ', offer['title']).strip().casefold(), offer['category']]
+    if offer.get('variant_code'):identity.append(str(offer['variant_code']))
+    raw = json.dumps(identity, ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
@@ -96,7 +98,7 @@ def observation(o, timestamp):
 
 
 def usable(o):
-    return bool(o.get('english_verified') and o.get('price') and o.get('availability') in ('skladem', 'předprodej', 'vyprodáno'))
+    return bool(not o.get('condition_review') and o.get('english_verified') and o.get('price') and o.get('availability') in ('skladem', 'předprodej', 'vyprodáno'))
 
 
 def update(state, report, previous=None):
