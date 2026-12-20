@@ -2,8 +2,13 @@ name: PokeSniper scan
 on:
   workflow_dispatch:
   schedule:
-    # 09:00 Europe/Prague across CET/CEST; workflow checks local time.
-    - cron: '0 7,8 * * *'
+    # Prague time, including CET/CEST; avoid the top of the hour.
+    - cron: '7 9 * * *'
+      timezone: Europe/Prague
+    - cron: '17 10 * * *'
+      timezone: Europe/Prague
+    - cron: '37 12 * * *'
+      timezone: Europe/Prague
 permissions:
   contents: write
 concurrency:
@@ -14,19 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Re-read the latest branch after obtaining concurrency, not the
+          # potentially stale commit associated with a queued schedule event.
+          ref: ${{ github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Gate scheduled runs to 09:00 Prague local time
+      - name: Gate scheduled runs by published Prague-date report
         id: gate
-        shell: bash
-        run: |
-          HOUR=$(TZ=Europe/Prague date +%H)
-          if [[ "${{ github.event_name }}" == 'workflow_dispatch' || "$HOUR" == '09' ]]; then
-            echo 'run=yes' >> "$GITHUB_OUTPUT"
-          else
-            echo 'run=no' >> "$GITHUB_OUTPUT"
-          fi
+        env:
+          SCAN_EVENT: ${{ github.event_name }}
+        run: python src/schedule_guard.py --event "$SCAN_EVENT"
       - name: Install dependencies
         if: steps.gate.outputs.run == 'yes'
         run: pip install -r requirements.txt
