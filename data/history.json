@@ -374,5 +374,31 @@
       "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/",
       "https://www.zardo.cards/p/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box"
     ]
+  },
+  {
+    "timestamp": "2026-12-22T16:30:33.791085+00:00",
+    "pages_loaded": 78,
+    "verified_offers": 124,
+    "eligible": 4,
+    "premium_to_review": 11,
+    "detail_checks": 2817,
+    "candidates_total": 2861,
+    "scan_duration_seconds": 2570.3,
+    "discovery_limited": 98,
+    "market_changes": 8,
+    "stale_offers": 22,
+    "unavailable_stores": 86,
+    "automatic_stores": 164,
+    "stores_with_prices": 70,
+    "stores_with_verified": 16,
+    "manual_sources": 7,
+    "detail_coverage_pct": 98.46,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box2",
+      "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-chaos-rising-elite-trainer-box",
+      "https://www.zardo.cards/p/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box"
+    ]
   }
 ]
