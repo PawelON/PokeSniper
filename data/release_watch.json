@@ -1,9 +1,16 @@
 {
   "initialized": true,
-  "updated_at": "2026-12-22T16:30:34.042456+00:00",
+  "updated_at": "2026-12-23T16:05:31.454158+00:00",
   "entries": [
     {
-      "title": "Celebrate the Winter Season with Holiday Goodies in Pokémon TCG Live Log in for themed deck accessory sets, avatar cosmetics, and more!",
+      "title": "Celebrate the Holidays with Our Pokémon TCG Binder Layout From joyful outdoor fun to cozy indoor festivities, these cards deliver holiday vibes.",
+      "url": "https://www.pokemon.com/us/features/have-snow-much-fun-with-this-winter-wonderland-pokemon-tcg-binder-layout",
+      "source": "Pokémon TCG (oficiální)",
+      "reliability": "official",
+      "first_seen": "2026-12-23T16:05:31.454158+00:00"
+    },
+    {
+      "title": "Get Holiday Goodies in Pokémon TCG Live",
       "url": "https://www.pokemon.com/us/news/get-exclusive-cosmetic-rewards-this-holiday-season-in-pokemon-tcg-live",
       "source": "Pokémon TCG (oficiální)",
       "reliability": "official",
@@ -98,7 +105,7 @@
     {
       "source": "Pokémon TCG (oficiální)",
       "status": "ok",
-      "articles": 8
+      "articles": 7
     },
     {
       "source": "Pokémon News (oficiální)",
