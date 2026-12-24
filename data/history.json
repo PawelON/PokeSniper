@@ -430,5 +430,33 @@
       "https://www.vesely-drak.cz/produkty/pokemon-elite-trainer-box/19571-pokemon-delta-reign-elite-trainer-box/",
       "https://www.zardo.cards/p/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box"
     ]
+  },
+  {
+    "timestamp": "2026-12-24T16:06:09.411018+00:00",
+    "pages_loaded": 78,
+    "verified_offers": 159,
+    "eligible": 6,
+    "premium_to_review": 11,
+    "detail_checks": 3070,
+    "candidates_total": 3193,
+    "scan_duration_seconds": 1650.2,
+    "discovery_limited": 94,
+    "market_changes": 43,
+    "stale_offers": 21,
+    "unavailable_stores": 86,
+    "automatic_stores": 164,
+    "stores_with_prices": 70,
+    "stores_with_verified": 18,
+    "manual_sources": 7,
+    "detail_coverage_pct": 96.15,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.masterball.cz/products/pokemon-tcg-violet-ex-booster-box",
+      "https://www.masterball.cz/products/pokemon-tcg-heat-wave-arena-booster-box-korejsky",
+      "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box2",
+      "https://www.vesely-drak.cz/produkty/pokemon-elite-trainer-box/19571-pokemon-delta-reign-elite-trainer-box/",
+      "https://www.zardo.cards/p/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box"
+    ]
   }
 ]
