@@ -458,5 +458,31 @@
       "https://www.vesely-drak.cz/produkty/pokemon-elite-trainer-box/19571-pokemon-delta-reign-elite-trainer-box/",
       "https://www.zardo.cards/p/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box"
     ]
+  },
+  {
+    "timestamp": "2026-12-25T16:01:08.142471+00:00",
+    "pages_loaded": 79,
+    "verified_offers": 139,
+    "eligible": 4,
+    "premium_to_review": 10,
+    "detail_checks": 2883,
+    "candidates_total": 2998,
+    "scan_duration_seconds": 1337.0,
+    "discovery_limited": 97,
+    "market_changes": 1,
+    "stale_offers": 25,
+    "unavailable_stores": 85,
+    "automatic_stores": 164,
+    "stores_with_prices": 68,
+    "stores_with_verified": 17,
+    "manual_sources": 7,
+    "detail_coverage_pct": 96.16,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.masterball.cz/products/pokemon-tcg-battle-partners-booster-box-korejsky",
+      "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box2",
+      "https://www.zardo.cards/p/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box"
+    ]
   }
 ]
