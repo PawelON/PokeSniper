@@ -592,5 +592,31 @@
       "https://www.masterball.cz/products/pokemon-tcg-violet-ex-booster-box",
       "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/"
     ]
+  },
+  {
+    "timestamp": "2026-12-30T16:42:37.244438+00:00",
+    "pages_loaded": 78,
+    "verified_offers": 138,
+    "eligible": 4,
+    "premium_to_review": 8,
+    "detail_checks": 3004,
+    "candidates_total": 3100,
+    "scan_duration_seconds": 1616.8,
+    "discovery_limited": 99,
+    "market_changes": 2,
+    "stale_offers": 15,
+    "unavailable_stores": 86,
+    "automatic_stores": 164,
+    "stores_with_prices": 69,
+    "stores_with_verified": 18,
+    "manual_sources": 7,
+    "detail_coverage_pct": 96.9,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.masterball.cz/products/pokemon-tcg-battle-partners-booster-box-korejsky",
+      "https://www.masterball.cz/products/pokemon-tcg-heat-wave-arena-booster-box-korejsky",
+      "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box2"
+    ]
   }
 ]
