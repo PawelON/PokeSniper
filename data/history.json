@@ -618,5 +618,31 @@
       "https://www.masterball.cz/products/pokemon-tcg-heat-wave-arena-booster-box-korejsky",
       "https://www.pokestoresj.cz/pokemon-tcg-mega-evolution-delta-reign-elite-trainer-box2"
     ]
+  },
+  {
+    "timestamp": "2026-12-31T16:49:17.128602+00:00",
+    "pages_loaded": 151,
+    "verified_offers": 305,
+    "eligible": 4,
+    "premium_to_review": 20,
+    "detail_checks": 5450,
+    "candidates_total": 5537,
+    "scan_duration_seconds": 1846.8,
+    "discovery_limited": 100,
+    "market_changes": 4,
+    "stale_offers": 6,
+    "unavailable_stores": 13,
+    "automatic_stores": 164,
+    "stores_with_prices": 139,
+    "stores_with_verified": 40,
+    "manual_sources": 7,
+    "detail_coverage_pct": 98.43,
+    "stores_count": 172,
+    "eligible_urls": [
+      "https://www.chaotit.cz/pokemon-tcg-delta-reign---elite-trainer-box/",
+      "https://www.hrananetu.cz/p/pokemon-delta-reign-elite-trainer-box",
+      "https://www.shadowball.cz/pokemon-tcg--mega-evolution-chaos-rising-elite-trainer-box/",
+      "https://www.vesely-drak.cz/produkty/pokemon-elite-trainer-box/19571-pokemon-delta-reign-elite-trainer-box/"
+    ]
   }
 ]
